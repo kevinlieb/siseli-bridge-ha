@@ -118,6 +118,15 @@ class TestValidateConfig(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cfg.validate_config()
 
+    def test_all_package_modules_compile_cleanly(self):
+        import py_compile
+        pkg_dir = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "src", "siseli_bridge")
+        )
+        for fname in sorted(os.listdir(pkg_dir)):
+            if fname.endswith(".py"):
+                py_compile.compile(os.path.join(pkg_dir, fname), doraise=True)
+
 
 if __name__ == "__main__":
     unittest.main()

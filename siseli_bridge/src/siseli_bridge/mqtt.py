@@ -508,6 +508,7 @@ def _handle_restart_dtu_press() -> bool:
 
 
 def on_message(_client, _userdata, msg):
+    global _last_param_write_ts, _last_restart_ts, _last_manual_rpc_ts
     # Lazy import: proxy.py doesn't import this module, so this is safe at
     # call time; keeping it out of the top-level import avoids any risk of
     # import-order issues between the two singletons (client / proxy_server).
@@ -527,7 +528,6 @@ def on_message(_client, _userdata, msg):
         if not meta:
             log(f"[MODBUS WRITE] Unknown control topic: {msg.topic}", level="warning")
             return
-        global _last_param_write_ts
         now = time.monotonic()
         if now - _last_param_write_ts < _PARAM_WRITE_MIN_INTERVAL:
             log(f"[MODBUS WRITE] Throttled repeated command for {key}", level="warning")
@@ -556,7 +556,6 @@ def on_message(_client, _userdata, msg):
         # Parameter writes get their own throttle, independent of the
         # manual RPC button.  As there, a monotonic clock prevents NTP or
         # wall-clock changes from wedging the throttle.
-        global _last_param_write_ts
         now = time.monotonic()
         if now - _last_param_write_ts < _PARAM_WRITE_MIN_INTERVAL:
             log(
@@ -585,7 +584,6 @@ def on_message(_client, _userdata, msg):
         # Own throttle, longer than the other buttons': a restart knocks
         # the dongle offline for a minute or two, so this guards against
         # an accidental double-tap restarting it twice in a row.
-        global _last_restart_ts
         now = time.monotonic()
         if now - _last_restart_ts < _RESTART_MIN_INTERVAL:
             log(
@@ -606,7 +604,6 @@ def on_message(_client, _userdata, msg):
         # interval.  This prevents a retained-message replay storm (the broker
         # redelivers retained messages on every reconnect) and protects the
         # embedded dongle from being flooded.
-        global _last_manual_rpc_ts
         # Monotonic clock: immune to wall-clock adjustments (NTP correction,
         # manual time change) that could otherwise wedge the throttle open or
         # shut on a host with intermittent time sync.
