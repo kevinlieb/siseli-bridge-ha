@@ -407,6 +407,209 @@ class SolarParser:
         except Exception:
             return None
 
+    _PJ7858503_BLOCK_BASES: Dict[str, int] = {
+        "r8BV": 0x1195,
+        "PS4Z": 0x1195,
+        "PS4Z_21": 0x1195,
+        "hIg6": 0x11A9,
+        "lu9y": 0x11B1,
+        "YVs1": 0x11B2,
+        "EsQL": 0x11B7,
+        "Sgx0": 0x11B8,
+        "seO5": 0x11C9,
+        "FDFm": 0x11CA,
+        "aKuG": 0x11D3,
+        "xvq9": 0x11DE,
+        "Jl4X": 0x11DF,
+        "ZMnp": 0x11E5,
+        "Oqjx": 0x11EA,
+    }
+
+    _PJ7858503_MODE_LABELS: Dict[int, str] = {
+        0: "Power On",
+        1: "Standby",
+        2: "Bypass / Line Mode",
+        3: "Battery Mode",
+        4: "Line / Grid Mode",
+        5: "Fault Mode",
+        6: "Hybrid / Power Saving Mode",
+    }
+
+    @staticmethod
+    def _verify_modbus_crc16(frame: bytes) -> bool:
+        if len(frame) < 5:
+            return False
+        crc = 0xFFFF
+        for byte in frame[:-2]:
+            crc ^= byte
+            for _ in range(8):
+                if crc & 1:
+                    crc = (crc >> 1) ^ 0xA001
+                else:
+                    crc >>= 1
+        expected = frame[-2] | (frame[-1] << 8)
+        return crc == expected
+
+    @staticmethod
+    def _extract_modbus_words(frame: bytes) -> Optional[List[int]]:
+        if not frame or len(frame) < 7:
+            return None
+        if frame[0] != 0x05 or frame[1] != 0x03:
+            return None
+        byte_count = frame[2]
+        if byte_count < 2 or (byte_count % 2) != 0:
+            return None
+        if len(frame) != 3 + byte_count + 2:
+            return None
+        if not SolarParser._verify_modbus_crc16(frame):
+            return None
+        return [
+            int.from_bytes(frame[3 + i * 2 : 5 + i * 2], "little")
+            for i in range(byte_count // 2)
+        ]
+
+    @staticmethod
+    def _try_pj7858503_modbus(blocks: Dict[str, bytes]) -> Dict[str, object]:
+        """Decode PJ7858503 (PowMr POW-LVM6K-SP / RWB1 Modbus Slave 5 @ 2400 8N1) blocks."""
+        regs: Dict[int, int] = {}
+        # Process sub-blocks first and r8BV last (or vice versa -- addresses match identically)
+        ordered_names = [k for k in blocks if k != "r8BV"] + (["r8BV"] if "r8BV" in blocks else [])
+        for name in ordered_names:
+            base = SolarParser._PJ7858503_BLOCK_BASES.get(name)
+            if base is None:
+                continue
+            words = SolarParser._extract_modbus_words(blocks[name])
+            if words is None:
+                continue
+            for offset, word in enumerate(words):
+                regs[base + offset] = word
+
+        if not regs:
+            return {}
+
+        state: Dict[str, object] = {
+            "model_code": "PJ7858503",
+        }
+
+        if 0x1195 in regs:
+            mode_raw = regs[0x1195]
+            state["mode_code"] = mode_raw
+            state["mode"] = SolarParser._PJ7858503_MODE_LABELS.get(mode_raw, f"Mode {mode_raw}")
+
+        if 0x1196 in regs:
+            state["grid_v"] = round(regs[0x1196] * 0.1, 1)
+        if 0x1197 in regs:
+            state["grid_hz"] = round(regs[0x1197] * 0.1, 1)
+
+        if 0x1198 in regs:
+            state["pv_v"] = round(regs[0x1198] * 0.1, 1)
+        if 0x1199 in regs:
+            pv_w = int(regs[0x1199])
+            state["pv_w"] = pv_w
+            state["generation_power_w"] = pv_w
+            state["c_generation_power_w"] = SolarParser._scale_main_power(pv_w)
+            state["solar_charging_switch"] = "Open" if pv_w > 0 else "Close"
+            pv_v_val = float(state.get("pv_v", 0.0) or 0.0)
+            state["pv_current_a"] = round(pv_w / pv_v_val, 2) if pv_v_val > 1.0 else 0.0
+
+        if 0x119A in regs:
+            state["bat_v"] = round(regs[0x119A] * 0.1, 1)
+        if 0x119B in regs and 0 <= regs[0x119B] <= 100:
+            soc = int(regs[0x119B])
+            state["bat_cap"] = soc
+            state["bms_current_soc"] = soc
+
+        if 0x119C in regs:
+            chg_a = float(regs[0x119C])
+            state["inverter_charging_current_a"] = chg_a
+            bat_v_val = float(state.get("bat_v", 0.0) or 0.0)
+            pv_w_val = float(state.get("pv_w", 0) or 0)
+            if bat_v_val > 10.0 and pv_w_val > 0:
+                state["controller_charging_current_a"] = round(min(chg_a if chg_a > 0 else 300.0, pv_w_val / bat_v_val), 1)
+            else:
+                state["controller_charging_current_a"] = 0.0
+
+        if 0x119D in regs:
+            dischg_a = float(regs[0x119D])
+            state["dischg_current"] = dischg_a
+            state["bms_discharge_current_a"] = dischg_a
+
+        if 0x119C in regs or 0x119D in regs:
+            chg_val = float(regs.get(0x119C, 0))
+            dis_val = float(regs.get(0x119D, 0))
+            if chg_val > 0:
+                state["battery_status"] = "Charge"
+            elif dis_val > 0:
+                state["battery_status"] = "Discharge"
+            else:
+                state["battery_status"] = "Idle"
+
+        if 0x119E in regs:
+            state["out_v"] = round(regs[0x119E] * 0.1, 1)
+        if 0x119F in regs:
+            state["out_hz"] = round(regs[0x119F] * 0.1, 1)
+        if 0x11A0 in regs:
+            state["load_va"] = int(regs[0x11A0])
+        if 0x11A1 in regs:
+            state["load_w"] = int(regs[0x11A1])
+        if 0x11A2 in regs and 0 <= regs[0x11A2] <= 250:
+            state["load_pct"] = int(regs[0x11A2])
+
+        # Derive grid_power_w from power balance when AC input is present
+        if "grid_v" in state and "load_w" in state:
+            grid_v_now = float(state["grid_v"])  # type: ignore[arg-type]
+            if grid_v_now < 50.0:
+                state["grid_power_w"] = 0
+            else:
+                load_now = float(state["load_w"])  # type: ignore[arg-type]
+                pv_now = float(state.get("pv_w", 0) or 0)
+                bat_v_now = float(state.get("bat_v", 0.0) or 0.0)
+                net_bat_w = (float(regs.get(0x119C, 0)) - float(regs.get(0x119D, 0))) * bat_v_now
+                state["grid_power_w"] = max(0, int(round(load_now + net_bat_w - pv_now)))
+
+        if 0x11AA in regs and regs[0x11AA] > 0:
+            state["rated_power_w"] = int(regs[0x11AA])
+        elif 0x11A9 in regs and regs[0x11A9] > 0:
+            state["rated_power_w"] = int(regs[0x11A9])
+
+        if 0x11AD in regs and regs[0x11AD] >= 120:
+            state["bat_series_count"] = round((regs[0x11AD] * 0.1) / 12.0, 1)
+
+        if 0x11B1 in regs:
+            state["status_code"] = int(regs[0x11B1])
+
+        if 0x11BD in regs and 0 < regs[0x11BD] <= 500:
+            state["max_charge_current_a"] = int(regs[0x11BD])
+        if 0x11BF in regs and 0 <= regs[0x11BF] <= 500:
+            state["max_grid_charge_current_a"] = int(regs[0x11BF])
+        if 0x11C2 in regs and 100 <= regs[0x11C2] <= 800:
+            state["bulk_charge_voltage_v"] = round(regs[0x11C2] * 0.1, 1)
+        if 0x11C3 in regs and 100 <= regs[0x11C3] <= 800:
+            state["float_charge_voltage_v"] = round(regs[0x11C3] * 0.1, 1)
+        if 0x11C4 in regs and 100 <= regs[0x11C4] <= 800:
+            state["battery_cutoff_voltage_v"] = round(regs[0x11C4] * 0.1, 1)
+
+        if 0x11C9 in regs and regs[0x11C9] > 0:
+            fw = regs[0x11C9]
+            fw_str = f"{fw // 100}.{fw % 100:02d}"
+            state["firmware_version"] = fw_str
+            state["software_version"] = fw_str
+
+        if 0x11D3 in regs and regs[0x11D3] > 0:
+            state["bus_voltage_v"] = round(regs[0x11D3] * 0.1, 1)
+
+        if 0x11D4 in regs and 0 < regs[0x11D4] <= 1500:
+            inv_temp = round(regs[0x11D4] * 0.1, 1)
+            state["inverter_temperature_c"] = inv_temp
+            state["bat_temp"] = inv_temp
+
+        if 0x11D8 in regs and 0 < regs[0x11D8] <= 1500:
+            ctrl_temp = round(regs[0x11D8] * 0.1, 1)
+            state["controller_temp_c"] = ctrl_temp
+            state["pv_temp"] = ctrl_temp
+
+        return state
+
     @staticmethod
     def _walk_for_blocks(obj):
         found = []
@@ -431,13 +634,24 @@ class SolarParser:
                 found.append((possible_name, possible_value))
 
             # RPC replies (i=504) carry the frame in a bare "co" field with
-            # no block name ({sa, co, no}). If it decodes to a VPHB frame,
-            # treat it as the standard telemetry block so it is parsed and
-            # published like any other frame.
+            # no block name ({sa, co, no}). Recognize both VPHB frames and
+            # CRC-verified PJ7858503 Modbus RTU Slave 5 (0x05 0x03) replies.
             if possible_value and not possible_name:
                 raw = SolarParser._safe_b64decode(possible_value)
                 if raw and raw.startswith(b"VPHB"):
                     found.append(("OgBU", possible_value))
+                elif raw and SolarParser._extract_modbus_words(raw) is not None:
+                    byte_count = raw[2]
+                    if byte_count == 0x92:
+                        found.append(("r8BV", possible_value))
+                    elif byte_count == 0x28:
+                        found.append(("PS4Z", possible_value))
+                    elif byte_count == 0x2A:
+                        found.append(("PS4Z_21", possible_value))
+                    elif byte_count == 0x3A:
+                        found.append(("Sgx0", possible_value))
+                    elif byte_count == 0x16:
+                        found.append(("aKuG", possible_value))
 
             for v in obj.values():
                 found.extend(SolarParser._walk_for_blocks(v))
@@ -1510,13 +1724,15 @@ class SolarParser:
                         name=block_name,
                         text=raw_text,
                         tokens=raw_tokens,
-                        hex_preview=blocks[block_name][:64].hex(),
+                        hex_preview=blocks[block_name][:256].hex(),
                     )
 
             if not blocks and LOG_UNPARSED_PUBLISH:
                 log_payload_preview("[UNPARSED PAYLOAD: NO BLOCKS]", payload_bytes, topic=source_topic)
 
-            state = SolarParser._try_ascii_schema(blocks)
+            state = SolarParser._try_pj7858503_modbus(blocks)
+            if not state:
+                state = SolarParser._try_ascii_schema(blocks)
             if state:
                 clean_state = SolarParser._drop_none_values(state)
                 if not clean_state:

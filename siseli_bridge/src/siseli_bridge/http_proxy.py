@@ -30,6 +30,142 @@ from .parsers import SolarParser
 from . import config as _config_module
 
 
+# Genuine Siseli gatherProtocol definition for PowMr split-phase / Beve / RWB1
+# Modbus RTU Slave 5 @ 2400 8N1 inverters (protocolNo="PJ7858503", verCode=22).
+# Bundled locally so ISOLATE_CLOUD=true works 100% offline even on cold boots
+# or when recovering a dongle that previously loaded another protocol.
+_PJ7858503_PROTOCOL_DATA = {
+    "verCode": 22,
+    "verText": "1.0.0",
+    "gatherPeriod": 30000,
+    "reportPeriod": 30000,
+    "encryption": 0,
+    "syncTime": 0,
+    "peakValley": 0,
+    "uart": {"baudRate": 2400, "dataBit": 8, "parityBit": "NONE", "stopBit": 1},
+    "scanSingleDev": {
+        "slaveAddr": "",
+        "cmdNo": "Oy50",
+        "cmdIn": "QkVWRTg4ODgN",
+        "cmdInType": 1,
+        "cmdInPayload": {"cmdBase64": "QkVWRTg4ODgN", "hex": "42455645383838380D"},
+    },
+    "gatherSingleDevProps": [
+        {
+            "cmdNo": "PS4Z",
+            "cmdIn": "BQMRlQAUUVE=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRlQAUUVE=", "hex": "0503119500145151"},
+        },
+        {
+            "cmdNo": "hIg6",
+            "cmdIn": "BQMRqQAIkJQ=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRqQAIkJQ=", "hex": "050311A900089094"},
+        },
+        {
+            "cmdNo": "EsQL",
+            "cmdIn": "BQMRtwABMJQ=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRtwABMJQ=", "hex": "050311B700013094"},
+        },
+        {
+            "cmdNo": "Sgx0",
+            "cmdIn": "BQMRuAAdAV4=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRuAAdAV4=", "hex": "050311B8001D015E"},
+        },
+        {
+            "cmdNo": "seO5",
+            "cmdIn": "BQMRyQABUIw=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRyQABUIw=", "hex": "050311C90001508C"},
+        },
+        {
+            "cmdNo": "aRv4",
+            "cmdIn": "QkVWRTg4ODgN",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "QkVWRTg4ODgN", "hex": "42455645383838380D"},
+        },
+        {
+            "cmdNo": "FDFm",
+            "cmdIn": "BQMRygAIYIo=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRygAIYIo=", "hex": "050311CA0008608A"},
+        },
+        {
+            "cmdNo": "aKuG",
+            "cmdIn": "BQMR0wAL8Uw=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMR0wAL8Uw=", "hex": "050311D3000BF14C"},
+        },
+        {
+            "cmdNo": "r8BV",
+            "cmdIn": "BQMRlQBJkKg=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRlQBJkKg=", "hex": "05031195004990A8"},
+        },
+        {
+            "cmdNo": "xvq9",
+            "cmdIn": "BQMR3gAB4Ig=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMR3gAB4Ig=", "hex": "050311DE0001E088"},
+        },
+        {
+            "cmdNo": "CLNi",
+            "cmdIn": "BSEfQgAF24o=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BSEfQgAF24o=", "hex": "05211F420005DB8A"},
+        },
+        {
+            "cmdNo": "Jl4X",
+            "cmdIn": "BQMR3wADMIk=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMR3wADMIk=", "hex": "050311DF00033089"},
+        },
+        {
+            "cmdNo": "ZMnp",
+            "cmdIn": "BQMR5QAHEUc=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMR5QAHEUc=", "hex": "050311E500071147"},
+        },
+    ],
+    "gatherSingleDevEvents": [
+        {
+            "cmdNo": "lu9y",
+            "cmdIn": "BQMRsQAB0JU=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRsQAB0JU=", "hex": "050311B10001D095"},
+            "fireBytes": [],
+        },
+        {
+            "cmdNo": "Oqjx",
+            "cmdIn": "BQMR6gABoUY=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMR6gABoUY=", "hex": "050311EA0001A146"},
+            "fireBytes": [],
+        },
+        {
+            "cmdNo": "YVs1",
+            "cmdIn": "BQMRsgABIJU=",
+            "cmdInType": 1,
+            "cmdInPayload": {"cmdBase64": "BQMRsgABIJU=", "hex": "050311B200012095"},
+            "fireBytes": [],
+        },
+    ],
+    "extendedDeviceCounts": [],
+}
+
+
+def _build_gather_protocol_response() -> dict:
+    data = dict(_PJ7858503_PROTOCOL_DATA)
+    if ENABLE_HTTP_REPORT_PERIOD and HTTP_REPORT_PERIOD_SEC > 0:
+        period_ms = max(5000, int(HTTP_REPORT_PERIOD_SEC) * 1000)
+        data["gatherPeriod"] = period_ms
+        data["reportPeriod"] = period_ms
+    return {"code": 0, "msg": "Success", "data": data}
+
+
 def _ok_json(handler: "SiseliHTTPHandler", payload: dict) -> None:
     body = json.dumps(payload).encode("utf-8")
     handler.send_response(200)
@@ -65,10 +201,10 @@ def _build_checkin_data() -> dict:
         "firmware": None,
         "gatherProtocol": {
             "autoAdaptive": 0,
-            "verCode": 4,
+            "verCode": 22,
             "verText": "1.0.0",
             "verState": 10,
-            "protocolNo": "MH7139274",
+            "protocolNo": "PJ7858503",
             "forceUpdate": 0,
         },
     }
@@ -150,6 +286,30 @@ class SiseliHTTPHandler(BaseHTTPRequestHandler):
                 _ok_json(self, _build_checkin_data())
                 return
 
+            if self.path == "/dtu/detectGatherProtocol":
+                self._read_body()
+                dev_sn = _auth_username(self) or "unknown"
+                log(f"[HTTP PROXY] /dtu/detectGatherProtocol from devSN={dev_sn} -> returning PJ7858503 v22", level="info")
+                _ok_json(
+                    self,
+                    {
+                        "code": 0,
+                        "msg": "Success",
+                        "data": {
+                            "finished": 1,
+                            "gatherProtocol": {
+                                "autoAdaptive": 0,
+                                "verCode": 22,
+                                "verText": "1.0.0",
+                                "verState": 10,
+                                "protocolNo": "PJ7858503",
+                                "forceUpdate": 0,
+                            },
+                        },
+                    },
+                )
+                return
+
             if self.path == "/dtu/devices/findSingle":
                 body = self._read_body()
                 try:
@@ -165,7 +325,7 @@ class SiseliHTTPHandler(BaseHTTPRequestHandler):
                     level="info",
                 )
 
-                if cmd_out:
+                if cmd_out and cmd_no != "Oy50":
                     # Reuse the existing block-walking parser (SolarParser._walk_for_blocks)
                     # by wrapping the HTTP field names (cmdNo/cmdOut) into the same
                     # {"cn": ..., "co": ...} shape already used on the MQTT side --
@@ -199,7 +359,13 @@ class SiseliHTTPHandler(BaseHTTPRequestHandler):
         try:
             if not self._check_source_ip():
                 return
-            if self.path == "/dtu/servers/mqtt":
+            base_path = self.path.split("?", 1)[0]
+            if base_path == "/dtu/gatherProtocol":
+                log(f"[HTTP PROXY] Serving local PJ7858503 v22 gatherProtocol for {self.path}", level="info")
+                _ok_json(self, _build_gather_protocol_response())
+                return
+
+            if base_path == "/dtu/servers/mqtt":
                 # Point the dongle back at the (already DNS-hijacked) MQTT broker
                 # hostname so it reconnects there too, same shape as the real
                 # cloud's response captured in [HTTP CAPTURE] logs.

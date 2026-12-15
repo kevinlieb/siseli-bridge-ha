@@ -69,7 +69,8 @@ export PUBLISH_ON_EVERY_TELEMETRY="true"  # FROZEN 2026-10-23
 export INVERTER_COUNT="1"  # FROZEN 2026-10-23
 export BATTERY_COUNT="1"  # FROZEN 2026-10-23
 export BATTERY_CAPACITY_PER_BATTERY_AH="0.0"  # FROZEN 2026-10-23
-export RATED_OUTPUT_POWER_W="5000"  # FROZEN 2026-10-23
+export RATED_OUTPUT_POWER_W="6000"  # FROZEN 2026-12-15 (POW-LVM6K-SP)
+export HTTP_API_HOST="8.212.16.60"
 
 echo "[Config] INVERTER_IP=${INVERTER_IP} ROUTER_IP=${ROUTER_IP}"
 echo "[Config] TARGET=${TARGET_HOST}:${TARGET_PORT} MQTT=${MQTT_HOST}:${MQTT_PORT}"
@@ -83,14 +84,16 @@ echo "[Config] ENABLE_HTTP_REPORT_PERIOD=${ENABLE_HTTP_REPORT_PERIOD} HTTP_REPOR
 echo "[Config] ENABLE_APP_ACK=${ENABLE_APP_ACK} APP_PAYLOAD_NUL_PREFIX=${APP_PAYLOAD_NUL_PREFIX}"
 echo "[Config] ENABLE_PARAM_CONTROLS=${ENABLE_PARAM_CONTROLS}"
 
-# Direct the inverter's cloud MQTT connection to the local proxy while cloud
-# isolation is enabled.  The cleanup makes repeated add-on starts idempotent.
+# Direct the inverter's cloud MQTT and HTTP connections to the local proxies
+# while cloud isolation is enabled. The cleanup makes repeated add-on starts idempotent.
 cleanup_nat() {
     nft delete table ip siseli_nat 2>/dev/null || true
     nft delete table ip siseli_filter 2>/dev/null || true
     iptables -t nat -D PREROUTING -s "${INVERTER_IP}" -p tcp --dport "${TARGET_PORT}" -j REDIRECT --to-ports "${LISTEN_PORT}" 2>/dev/null || true
+    iptables -t nat -D PREROUTING -s "${INVERTER_IP}" -p tcp --dport 80 -j REDIRECT --to-ports 80 2>/dev/null || true
     iptables -D OUTPUT -p icmp --icmp-type redirect -j DROP 2>/dev/null || true
     ip addr del "${TARGET_HOST}/32" dev lo 2>/dev/null || true
+    ip addr del "${HTTP_API_HOST}/32" dev lo 2>/dev/null || true
 }
 
 # Run cleanup on container stop (SIGTERM/SIGINT) as well as at startup so the
@@ -100,14 +103,16 @@ trap cleanup_nat TERM INT EXIT
 cleanup_nat
 
 if [ "${ISOLATE_CLOUD}" = "true" ]; then
-    echo "[PROXY] Aliasing ${TARGET_HOST} on loopback"
+    echo "[PROXY] Aliasing ${TARGET_HOST} and ${HTTP_API_HOST} on loopback"
     ip addr add "${TARGET_HOST}/32" dev lo 2>/dev/null || true
+    ip addr add "${HTTP_API_HOST}/32" dev lo 2>/dev/null || true
 
-    echo "[PROXY] Redirecting ${TARGET_PORT} to local port ${LISTEN_PORT}"
+    echo "[PROXY] Redirecting ${TARGET_PORT} -> ${LISTEN_PORT} and 80 -> 80 locally"
     if command -v nft >/dev/null 2>&1 && \
         nft add table ip siseli_nat && \
         nft 'add chain ip siseli_nat prerouting { type nat hook prerouting priority dstnat; }' && \
         nft add rule ip siseli_nat prerouting ip saddr "${INVERTER_IP}" tcp dport "${TARGET_PORT}" redirect to :"${LISTEN_PORT}" && \
+        nft add rule ip siseli_nat prerouting ip saddr "${INVERTER_IP}" tcp dport 80 redirect to :80 && \
         nft add table ip siseli_filter && \
         nft 'add chain ip siseli_filter output { type filter hook output priority filter; }' && \
         nft add rule ip siseli_filter output ip protocol icmp icmp type 5 drop; then
@@ -117,6 +122,7 @@ if [ "${ISOLATE_CLOUD}" = "true" ]; then
         nft delete table ip siseli_nat 2>/dev/null || true
         nft delete table ip siseli_filter 2>/dev/null || true
         if ! iptables -t nat -A PREROUTING -s "${INVERTER_IP}" -p tcp --dport "${TARGET_PORT}" -j REDIRECT --to-ports "${LISTEN_PORT}" || \
+           ! iptables -t nat -A PREROUTING -s "${INVERTER_IP}" -p tcp --dport 80 -j REDIRECT --to-ports 80 || \
            ! iptables -A OUTPUT -p icmp --icmp-type redirect -j DROP; then
             echo "[PROXY ERROR] Could not create local redirect rules. Check NET_ADMIN permissions."
             exit 1

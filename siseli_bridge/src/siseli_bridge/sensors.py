@@ -32,7 +32,10 @@ SENSORS: Dict[str, Dict[str, object]] = {
     "out_v": sensor("Load Status - Output Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:power-plug"),
     "out_hz": sensor("Load Status - Output Frequency", unit="Hz", device_class="frequency", state_class="measurement", icon="mdi:current-ac"),
     "load_w": sensor("Load Status - Output Active Power", unit="W", device_class="power", state_class="measurement", icon="mdi:home-lightning-bolt"),
+    "load_va": sensor("Load Status - Output Apparent Power", unit="VA", device_class="apparent_power", state_class="measurement", icon="mdi:flash"),
     "load_pct": sensor("Load Status - Output Load Percent", unit="%", state_class="measurement", icon="mdi:gauge"),
+    "rated_power_w": sensor("Load Status - Rated Output Power", unit="W", device_class="power", state_class="measurement", icon="mdi:flash-outline", entity_category="diagnostic"),
+    "bus_voltage_v": sensor("Load Status - DC Bus Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:sine-wave", entity_category="diagnostic"),
 
     # PV page
     "generation_power_w": sensor("PV Panel Status - Generation Power", unit="W", device_class="power", state_class="measurement", icon="mdi:solar-power"),
@@ -60,7 +63,12 @@ SENSORS: Dict[str, Dict[str, object]] = {
     # Compatibility aliases for older entity names
     "bat_temp": sensor("Settings - Inverter Temperature (legacy)", unit="°C", device_class="temperature", state_class="measurement", icon="mdi:thermometer", entity_category="diagnostic", enabled_by_default=False),
 
-    # New sensors for the GPeV/PWDK/5yXy inverter family
+    # PJ7858503 (PowMr split-phase / RWB1 Modbus Slave 5) configuration & battery setpoints
+    "bulk_charge_voltage_v": sensor("Battery Status - Bulk Charging Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:battery-arrow-up", entity_category="diagnostic"),
+    "float_charge_voltage_v": sensor("Battery Status - Float Charging Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:battery-heart-variant", entity_category="diagnostic"),
+    "battery_cutoff_voltage_v": sensor("Battery Status - Cut-Off Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:battery-alert", entity_category="diagnostic"),
+    "max_charge_current_a": sensor("Battery Status - Max Total Charge Current", unit="A", device_class="current", state_class="measurement", icon="mdi:current-dc", entity_category="diagnostic"),
+    "max_grid_charge_current_a": sensor("Grid Status - Max Utility Charge Current", unit="A", device_class="current", state_class="measurement", icon="mdi:transmission-tower-import", entity_category="diagnostic"),
 }
 
 SENSOR_GROUP_TITLES: Dict[str, str] = {

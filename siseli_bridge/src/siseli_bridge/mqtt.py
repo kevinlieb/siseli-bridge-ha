@@ -189,13 +189,8 @@ def publish_manual_rpc_button_discovery() -> None:
 
 def publish_restart_dtu_button_discovery() -> None:
     """Register a HA button that reboots the DTU (dongle), reproducing the
-    portal's own Restart button.  Gated behind ENABLE_PARAM_CONTROLS like
-    the other cloud-backed controls: in normal mode a press is served by
-    the portal API (cloud_api.restart_dtu), which needs the configured
-    portal credentials; in isolated mode the local proxy replays the
-    captured restart envelope instead."""
-    if not ENABLE_PARAM_CONTROLS:
-        return
+    portal's own Restart button. Always registered so isolated mode can trigger
+    a cold-boot /dtu/checkin without enabling CSPA parameter writes."""
     group_device_id = device_id_for_group("main")
     topic = f"{MQTT_DISCOVERY_PREFIX}/button/{group_device_id}/restart_dtu/config"
     payload = {
@@ -335,8 +330,8 @@ def on_connect(_client, _userdata, _flags, rc, _properties=None):
         publish_discovery()
         client.subscribe(MANUAL_RPC_COMMAND_TOPIC, qos=1)
         client.subscribe(MANUAL_PAYLOAD_COMMAND_TOPIC, qos=1)
+        client.subscribe(RESTART_DTU_COMMAND_TOPIC, qos=1)
         if ENABLE_PARAM_CONTROLS:
-            client.subscribe(RESTART_DTU_COMMAND_TOPIC, qos=1)
             client.subscribe(f"{PARAM_COMMAND_PREFIX}+", qos=1)
             if _params.current_display_values():
                 publish_param_state()
@@ -344,8 +339,7 @@ def on_connect(_client, _userdata, _flags, rc, _properties=None):
         # does not replay a stale PRESS command as a fresh RPC send.
         client.publish(MANUAL_RPC_COMMAND_TOPIC, payload=b"", retain=True)
         client.publish(MANUAL_PAYLOAD_COMMAND_TOPIC, payload=b"", retain=True)
-        if ENABLE_PARAM_CONTROLS:
-            client.publish(RESTART_DTU_COMMAND_TOPIC, payload=b"", retain=True)
+        client.publish(RESTART_DTU_COMMAND_TOPIC, payload=b"", retain=True)
         if _state.has_any_state():
             publish_grouped_state(_state.get_state_snapshot())
     else:
@@ -434,7 +428,7 @@ def on_message(_client, _userdata, msg):
         _params.handle_command(key, payload_text)
         return
 
-    if ENABLE_PARAM_CONTROLS and msg.topic == RESTART_DTU_COMMAND_TOPIC:
+    if msg.topic == RESTART_DTU_COMMAND_TOPIC:
         payload = msg.payload.decode("utf-8", errors="ignore").strip()
         if payload != RESTART_DTU_PRESS_PAYLOAD:
             return

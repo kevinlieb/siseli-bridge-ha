@@ -124,11 +124,10 @@ def _load_learned_ci_template() -> dict | None:
         return None
 
 
-# Genuine read command captured from the real cloud on 2026-10-23 (portal
-# "Read"/"Batch Read" on the inverter): ci = base64("CMSG" + 0x06 + "INV-HB").
-# Read-only and safe to send unattended, unlike the CSPA write family. Used
-# as the ci payload when no learned template is available.
-_BUILTIN_INV_HB_RPC = {"c": 5, "i": 503, "b": {"ci": "Q01TRwZJTlYtSEI=", "no": 0, "rs": 0}}
+# PJ7858503 Modbus RTU read command for PowMr split-phase / RWB1 Slave 5 @ 2400 8N1:
+# Slave 0x05, Func 0x03, Start 0x1195, Count 0x0049 (73 registers 0x1195..0x11DD = block r8BV),
+# CRC16 0x90 0xA8 -> hex 05031195004990A8 -> base64 "BQMRlQBJkKg=".
+_BUILTIN_INV_HB_RPC = {"c": 5, "i": 503, "b": {"ci": "BQMRlQBJkKg=", "no": 0, "rs": 0}}
 
 
 # Genuine DTU-restart downlink captured from the real cloud on 2026-10-24
@@ -154,7 +153,7 @@ def _send_ci_request(sock: socket.socket, device_id: str, counter: int) -> None:
     source = "learned"
     if not template:
         template = json.loads(json.dumps(_BUILTIN_INV_HB_RPC))
-        source = "built-in INV-HB"
+        source = "built-in PJ7858503 r8BV"
 
     alphabet = string.ascii_letters + string.digits
     t_val = "".join(secrets.choice(alphabet) for _ in range(8))
@@ -194,6 +193,7 @@ class DummySiseliCloud:
         self.active_device_id = None
         self._manual_lock = threading.Lock()
         self._manual_counter = 0
+        self._protocol_recovery_attempted = False
 
     def send_manual_rpc(self) -> bool:
         """Send a single dev_rpc request right now, independent of the
@@ -487,6 +487,7 @@ class DummySiseliCloud:
                 purely to reduce log noise, no effect on the keepalive.
             """
             counter = 0
+            ci_counter = 0
             # 'ci' keepalive cadence -- same as before: ~30s for small
             # intervals, one interval for large ones.
             if ENABLE_LIVE_POLLING:
@@ -521,7 +522,8 @@ class DummySiseliCloud:
                         _send_rpc_request(client_sock, device_id, counter)
                         next_rpc = now + UPDATE_INTERVAL_SEC
                     if now >= next_ci:
-                        _send_ci_request(client_sock, device_id, counter)
+                        ci_counter += 1
+                        _send_ci_request(client_sock, device_id, ci_counter)
                         next_ci = now + ci_interval
                 except Exception as e:
                     log(f"[PROXY] Poller error: {e}", level="error")
@@ -716,6 +718,37 @@ class DummySiseliCloud:
                                         f"(c={reply_c}, i={reply_obj['i']}, t={event_t}) to {reply_topic}",
                                         level="info",
                                     )
+                                    # Auto-recover once if the dongle previously cached a different
+                                    # gatherProtocol (e.g. MH7139274 verCode=4 instead of PJ7858503 verCode=22).
+                                    if (
+                                        ISOLATE_CLOUD
+                                        and event_name == "dtu_prop_post"
+                                        and not self._protocol_recovery_attempted
+                                        and device_id
+                                        and isinstance(original.get("b"), dict)
+                                    ):
+                                        pv = original["b"].get("pv")
+                                        if isinstance(pv, int) and pv != 22:
+                                            self._protocol_recovery_attempted = True
+                                            restart_obj = {
+                                                "c": DTU_RPC_RESTART_CODE,
+                                                "t": "".join(secrets.choice(alphabet) for _ in range(8)),
+                                                "s": "".join(secrets.choice(alphabet) for _ in range(9)),
+                                                "i": DTU_RPC_RESTART_I,
+                                            }
+                                            restart_topic = f"dtu/{device_id}/sub/service/dtu_rpc"
+                                            client_sock.sendall(
+                                                make_mqtt_publish_packet(
+                                                    restart_topic,
+                                                    _encode_app_payload(restart_obj),
+                                                    packet_id=0,
+                                                )
+                                            )
+                                            log(
+                                                f"[PROXY] Dongle reported gatherProtocol pv={pv} (expected 22 for PJ7858503); "
+                                                f"sent one-time DTU restart so it loads PJ7858503 v22 from local HTTP proxy",
+                                                level="warning",
+                                            )
                             except Exception as exc:
                                 log(f"[PROXY] Failed to send event-post-reply ack: {exc}", level="error")
 

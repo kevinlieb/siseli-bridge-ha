@@ -1,8 +1,8 @@
-name: 'Siseli Inverter Bridge'
-description: 'Local bridge for Siseli-compatible inverters with MQTT discovery for Home Assistant.'
-version: "2.9.5"
-slug: 'siseli_bridge'
-url: 'https://github.com/amorejon1995-hash/siseli-bridge-ha'
+name: 'Siseli Inverter Bridge (PowMr PJ7858503)'
+description: '100% local Home Assistant MQTT bridge for PowMr POW-LVM6K-SP & Siseli PJ7858503 Modbus inverters.'
+version: "3.0.0"
+slug: 'siseli_bridge_powmr'
+url: 'https://github.com/kevinlieb/siseli-bridge-ha'
 init: false
 arch:
   - aarch64
@@ -18,7 +18,7 @@ privileged:
 apparmor: false
 
 options:
-  MQTT_HOST: 'core-mosquitto'
+  MQTT_HOST: '127.0.0.1'
   MQTT_PORT: 1883
   MQTT_USER: ''
   MQTT_PASSWORD: ''
@@ -27,8 +27,8 @@ options:
   TARGET_PORT: 1883
   LISTEN_PORT: 18899
 
-  INVERTER_IP: '192.168.1.139'
-  ROUTER_IP: '192.168.1.1'
+  INVERTER_IP: '192.168.87.75'
+  ROUTER_IP: '192.168.87.1'
   INVERTER_MAC: ''
   ROUTER_MAC: ''
   AUTO_INTERCEPT: true
@@ -47,7 +47,7 @@ options:
   INVERTER_COUNT: 1
   BATTERY_COUNT: 1
   BATTERY_CAPACITY_PER_BATTERY_AH: 0.0
-  RATED_OUTPUT_POWER_W: 5000
+  RATED_OUTPUT_POWER_W: 6000
 
   STATE_TOPIC: 'siseli/siseli_inverter_1/state'
   AVAILABILITY_TOPIC: 'siseli/siseli_inverter_1/availability'
@@ -55,14 +55,14 @@ options:
   LOG_VERBOSE: true
   LOG_LEVEL: 'info'
   UPDATE_INTERVAL_SEC: 10
-  ENABLE_LIVE_POLLING: false
-  LIVE_POLL_INTERVAL_SEC: 3
+  ENABLE_LIVE_POLLING: true
+  LIVE_POLL_INTERVAL_SEC: 5
   ENABLE_FIRST_POLL_DELAY: true
   RPC_FIRST_POLL_DELAY_SEC: 30
   ENABLE_HTTP_REPORT_PERIOD: false
   HTTP_REPORT_PERIOD_SEC: 10
   ENABLE_APP_ACK: true
-  ENABLE_PARAM_CONTROLS: true
+  ENABLE_PARAM_CONTROLS: false
   SISELI_DTU_ID: ''
   SISELI_PORTAL_USER: ''
   SISELI_DTU_SERIAL: ''

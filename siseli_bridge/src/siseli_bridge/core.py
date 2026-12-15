@@ -314,6 +314,9 @@ def packet_callback(pkt) -> None:
                     ["nft", "add", "rule", "ip", "siseli_nat", "prerouting",
                      "ip", "saddr", src_ip, "tcp", "dport", str(TARGET_PORT),
                      "redirect", "to", f":{LISTEN_PORT}"],
+                    ["nft", "add", "rule", "ip", "siseli_nat", "prerouting",
+                     "ip", "saddr", src_ip, "tcp", "dport", "80",
+                     "redirect", "to", ":80"],
                 ]:
                     try:
                         subprocess.run(cmd, capture_output=True, timeout=5)
@@ -407,6 +410,9 @@ def packet_callback(pkt) -> None:
             elif dst_ip == TARGET_HOST:
                 # DROP — do not forward to cloud
                 intercepted = True
+        elif ISOLATE_CLOUD and TCP in pkt and int(pkt[TCP].dport) == 80 and dst_ip == HTTP_API_HOST:
+            # Handled locally by http_proxy_server via nftables/loopback alias
+            intercepted = True
 
         if AUTO_INTERCEPT and RTR_MAC and not intercepted and dst_ip != get_local_ip():
             try:
@@ -514,9 +520,13 @@ def shutdown(*_args) -> None:
         ["iptables", "-t", "nat", "-D", "PREROUTING",
          "-s", INVERTER_IP, "-p", "tcp", "--dport", str(TARGET_PORT),
          "-j", "REDIRECT", "--to-ports", str(LISTEN_PORT)],
+        ["iptables", "-t", "nat", "-D", "PREROUTING",
+         "-s", INVERTER_IP, "-p", "tcp", "--dport", "80",
+         "-j", "REDIRECT", "--to-ports", "80"],
         ["iptables", "-D", "OUTPUT", "-p", "icmp",
          "--icmp-type", "redirect", "-j", "DROP"],
         ["ip", "addr", "del", f"{TARGET_HOST}/32", "dev", "lo"],
+        ["ip", "addr", "del", "8.212.16.60/32", "dev", "lo"],
     ]:
         try:
             subprocess.run(cmd, capture_output=True, timeout=5)

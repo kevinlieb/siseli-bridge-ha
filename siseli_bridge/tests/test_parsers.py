@@ -221,5 +221,114 @@ class TestParsers(unittest.TestCase):
         # Compact fields start at index 29, absent at len 29 (guard is > 29).
         self.assertNotIn("load_pct", state)
 
+    def test_pj7858503_captured_subblocks_decode_cleanly(self):
+        """Verify genuine PJ7858503 Slave 5 Modbus frames decode all core & diagnostic sensors."""
+        blocks = {
+            "PS4Z": bytes.fromhex(
+                "05032804007508f801000000001b026400000000007508f801c703110310000f000100f401040000000200f1bc"
+            ),
+            "hIg6": bytes.fromhex("05031070177017e6001a00e001e600f4011a00e8b9"),
+            "Sgx0": bytes.fromhex(
+                "05033a010001000100030000007800e6002800cc011c0234021c02a40144021e0000001e0066150100030003000000000000000a00010000007d074e01191d"
+            ),
+            "seO5": bytes.fromhex("0503026615a3eb"),
+            "aKuG": bytes.fromhex("05031687074d010500000014013e01580100000000000000000758"),
+        }
+        state = SolarParser._try_pj7858503_modbus(blocks)
+        self.assertEqual(state["model_code"], "PJ7858503")
+        self.assertEqual(state["mode_code"], 4)
+        self.assertEqual(state["mode"], "Line / Grid Mode")
+        self.assertEqual(state["grid_v"], 216.5)
+        self.assertEqual(state["grid_hz"], 50.4)
+        self.assertEqual(state["pv_v"], 0.0)
+        self.assertEqual(state["pv_w"], 0)
+        self.assertEqual(state["bat_v"], 53.9)
+        self.assertEqual(state["bat_cap"], 100)
+        self.assertEqual(state["bms_current_soc"], 100)
+        self.assertEqual(state["out_v"], 216.5)
+        self.assertEqual(state["out_hz"], 50.4)
+        self.assertEqual(state["load_va"], 967)
+        self.assertEqual(state["load_w"], 785)
+        self.assertEqual(state["load_pct"], 16)
+        self.assertEqual(state["rated_power_w"], 6000)
+        self.assertEqual(state["bat_series_count"], 4.0)
+        self.assertEqual(state["firmware_version"], "54.78")
+        self.assertEqual(state["bulk_charge_voltage_v"], 56.4)
+        self.assertEqual(state["float_charge_voltage_v"], 54.0)
+        self.assertEqual(state["battery_cutoff_voltage_v"], 42.0)
+        self.assertEqual(state["max_charge_current_a"], 120)
+        self.assertEqual(state["max_grid_charge_current_a"], 40)
+        self.assertEqual(state["bus_voltage_v"], 192.7)
+        self.assertEqual(state["inverter_temperature_c"], 33.3)
+        self.assertEqual(state["controller_temp_c"], 31.8)
+
+    def test_pj7858503_unnamed_rpc_reply_r8bv_and_crc_check(self):
+        """Verify bare 'co' dev_rpc_reply (i=504) auto-detects 73-reg r8BV frame and rejects bad CRC."""
+        # Build a synthetic 73-word (0x1195..0x11DD) US split-phase 120V/60Hz 6000W r8BV reply
+        regs = [0] * 73
+        regs[0] = 3       # Battery Mode
+        regs[1] = 0       # grid_v = 0.0 V
+        regs[2] = 0       # grid_hz = 0.0 Hz
+        regs[3] = 1850    # pv_v = 185.0 V
+        regs[4] = 1420    # pv_w = 1420 W
+        regs[5] = 528     # bat_v = 52.8 V
+        regs[6] = 88      # SOC = 88 %
+        regs[7] = 15      # chg = 15 A
+        regs[8] = 0       # dischg = 0 A
+        regs[9] = 1201    # out_v = 120.1 V
+        regs[10] = 600    # out_hz = 60.0 Hz
+        regs[11] = 650    # load_va = 650 VA
+        regs[12] = 610    # load_w = 610 W
+        regs[13] = 10     # load_pct = 10 %
+        regs[21] = 6000   # rated_power_w = 6000 W (0x11AA)
+        regs[52] = 5478   # fw = 54.78 (0x11C9)
+        regs[63] = 365    # inverter_temperature_c = 36.5 C (0x11D4)
+        regs[67] = 342    # controller_temp_c = 34.2 C (0x11D8)
+
+        body = bytearray([0x05, 0x03, 0x92])
+        for w in regs:
+            body.extend(int(w).to_bytes(2, "little"))
+        # Append Modbus CRC-16
+        crc = 0xFFFF
+        for byte in body:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        body.extend(crc.to_bytes(2, "little"))
+
+        co_b64 = base64.b64encode(bytes(body)).decode("ascii")
+        rpc_obj = {"c": 5, "i": 504, "e": 0, "b": {"co": co_b64, "no": 0}}
+        pairs = SolarParser._walk_for_blocks(rpc_obj)
+        self.assertEqual(pairs, [("r8BV", co_b64)])
+
+        state = SolarParser._try_pj7858503_modbus({"r8BV": bytes(body)})
+        self.assertEqual(state["mode"], "Battery Mode")
+        self.assertEqual(state["out_v"], 120.1)
+        self.assertEqual(state["out_hz"], 60.0)
+        self.assertEqual(state["pv_v"], 185.0)
+        self.assertEqual(state["pv_w"], 1420)
+        self.assertEqual(state["bat_v"], 52.8)
+        self.assertEqual(state["bat_cap"], 88)
+        self.assertEqual(state["battery_status"], "Charge")
+        self.assertEqual(state["load_w"], 610)
+        self.assertEqual(state["rated_power_w"], 6000)
+        self.assertEqual(state["inverter_temperature_c"], 36.5)
+
+        # Corrupting CRC must cause rejection
+        corrupted = bytearray(body)
+        corrupted[-1] ^= 0xFF
+        self.assertIsNone(SolarParser._extract_modbus_words(bytes(corrupted)))
+
+    def test_pow_lvm6k_sp_captured_probe_frames_crc(self):
+        """Verify CRC-16 on the three live Modbus replies captured from user's POW-LVM6K-SP."""
+        for b64_frame, expected_val in [
+            ("BQMCAgBI5A==", 2),
+            ("BQMCcBcsSg==", 6000),
+            ("BQMCBQBK1A==", 5),
+        ]:
+            raw = base64.b64decode(b64_frame)
+            words = SolarParser._extract_modbus_words(raw)
+            self.assertEqual(words, [expected_val])
+
 if __name__ == '__main__':
     unittest.main()

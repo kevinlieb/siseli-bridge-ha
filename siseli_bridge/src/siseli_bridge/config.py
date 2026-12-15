@@ -46,7 +46,10 @@ MODEM_USER = os.getenv("MODEM_USER", "admin").strip()
 MODEM_PASSWORD = os.getenv("MODEM_PASSWORD", "")
 MODEM_REBOOT_DELAY_SEC = int(os.getenv("MODEM_REBOOT_DELAY_SEC", "2"))
 
-MQTT_HOST = os.getenv("MQTT_HOST", "core-mosquitto")
+_raw_mqtt_host = os.getenv("MQTT_HOST", "core-mosquitto").strip()
+if "://" in _raw_mqtt_host:
+    _raw_mqtt_host = _raw_mqtt_host.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
+MQTT_HOST = _raw_mqtt_host
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_USER = os.getenv("MQTT_USER", "").strip()
 MQTT_PASSWORD = os.getenv("MQTT_PASSWORD", "")
