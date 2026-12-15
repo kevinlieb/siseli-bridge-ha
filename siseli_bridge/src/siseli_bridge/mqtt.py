@@ -299,19 +299,75 @@ def publish_param_state() -> None:
         )
 
 
-def publish_discovery() -> None:
-    for key in sorted(SENSORS.keys()):
-        publish_sensor_discovery(key)
+# Legacy POW-RELAB-only keys that are never populated by PJ7858503 Modbus and
+# would otherwise sit as permanent "Unknown" clutter on Home Assistant Overview.
+_LEGACY_POWRELAB_ONLY_KEYS = {
+    "firmware_version",
+    "software_version",
+    "controller_program_version",
+    "controller_status_code",
+    "controller_temp_c",
+    "pv_temp",
+    "mains_wdrr_value",
+    "bat_temp",
+}
 
-    publish_manual_rpc_button_discovery()
-    publish_manual_payload_text_discovery()
+
+def unpublish_legacy_entities() -> None:
+    """Remove orphaned Spanish CSPA controls, raw debug RPC widgets, and
+    unused POW-RELAB-only sensors from Home Assistant's MQTT discovery."""
+    main_dev = device_id_for_group("main")
+    for key, meta in _params.CATALOG.items():
+        kind = meta.get("kind")
+        if kind in ("number", "select"):
+            client.publish(
+                f"{MQTT_DISCOVERY_PREFIX}/{kind}/{main_dev}/{key}/config",
+                payload=b"",
+                retain=True,
+            )
+    client.publish(PARAM_STATE_TOPIC, payload=b"", retain=True)
+
+    # Remove raw developer RPC widgets from cluttering Overview
+    client.publish(
+        f"{MQTT_DISCOVERY_PREFIX}/button/{main_dev}/manual_rpc/config",
+        payload=b"",
+        retain=True,
+    )
+    client.publish(
+        f"{MQTT_DISCOVERY_PREFIX}/text/{main_dev}/manual_payload/config",
+        payload=b"",
+        retain=True,
+    )
+
+    # Remove unused POW-RELAB-only sensors so Overview has zero "Unknown" rows
+    for key in _LEGACY_POWRELAB_ONLY_KEYS:
+        group = get_sensor_group(key)
+        group_dev = device_id_for_group(group)
+        client.publish(
+            f"{MQTT_DISCOVERY_PREFIX}/sensor/{group_dev}/{key}/config",
+            payload=b"",
+            retain=True,
+        )
+    log("[HA MQTT] Purged legacy Spanish CSPA controls and unused sensors", level="info")
+
+
+def publish_discovery() -> None:
+    unpublish_legacy_entities()
+    published_count = 0
+    for key in sorted(SENSORS.keys()):
+        if key in _LEGACY_POWRELAB_ONLY_KEYS:
+            continue
+        publish_sensor_discovery(key)
+        published_count += 1
+
     publish_restart_dtu_button_discovery()
-    publish_param_discovery()
+    if ENABLE_PARAM_CONTROLS:
+        publish_param_discovery()
 
     for group in get_grouped_sensor_keys():
         client.publish(availability_topic_for_group(group), "online", retain=True)
     _state.DISCOVERY_PUBLISHED = True
-    log(f"[HA MQTT] Discovery published for {len(SENSORS)} sensors", level="info")
+    log(f"[HA MQTT] Discovery published for {published_count} active PJ7858503 sensors", level="info")
 
 
 def publish_grouped_state(state_payload: Dict[str, object]) -> None:

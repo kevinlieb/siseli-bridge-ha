@@ -1,6 +1,6 @@
 name: 'Siseli Inverter Bridge (PowMr PJ7858503)'
 description: '100% local Home Assistant MQTT bridge for PowMr POW-LVM6K-SP & Siseli PJ7858503 Modbus inverters.'
-version: "3.0.1"
+version: "3.0.2"
 slug: 'siseli_bridge_powmr'
 url: 'https://github.com/kevinlieb/siseli-bridge-ha'
 init: false

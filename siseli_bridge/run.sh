@@ -30,8 +30,16 @@ export ROUTER_IP="$(bashio::config 'ROUTER_IP')"
 export INVERTER_MAC=""  # FROZEN 2026-10-23
 export ROUTER_MAC=""  # FROZEN 2026-10-23
 export AUTO_INTERCEPT="true"  # FROZEN 2026-10-23
-export ISOLATE_CLOUD="$(bashio::config 'ISOLATE_CLOUD' 'true')"
-export MODEM_REBOOT_ON_ISOLATE="$(bashio::config 'MODEM_REBOOT_ON_ISOLATE' 'false')"
+if bashio::config.true 'ISOLATE_CLOUD'; then
+    export ISOLATE_CLOUD="true"
+else
+    export ISOLATE_CLOUD="false"
+fi
+if bashio::config.true 'MODEM_REBOOT_ON_ISOLATE'; then
+    export MODEM_REBOOT_ON_ISOLATE="true"
+else
+    export MODEM_REBOOT_ON_ISOLATE="false"
+fi
 export MODEM_USER="admin"  # FROZEN 2026-10-23
 export MODEM_PASSWORD="$(bashio::config 'MODEM_PASSWORD' '')"
 export MODEM_REBOOT_DELAY_SEC="$(bashio::config 'MODEM_REBOOT_DELAY_SEC' '2')"
@@ -49,14 +57,25 @@ export ENTITY_PREFIX="Siseli"  # FROZEN 2026-10-23
 export LOG_LEVEL="$(bashio::config 'LOG_LEVEL' 'info')"
 export UPDATE_INTERVAL_SEC="$(bashio::config 'UPDATE_INTERVAL_SEC' '10')"
 export ENABLE_RPC_POLLING="false"  # FROZEN 2026-10-24
-export ENABLE_LIVE_POLLING="$(bashio::config 'ENABLE_LIVE_POLLING' 'false')"
-export LIVE_POLL_INTERVAL_SEC="$(bashio::config 'LIVE_POLL_INTERVAL_SEC' '3')"
+if bashio::config.true 'ENABLE_LIVE_POLLING'; then
+    export ENABLE_LIVE_POLLING="true"
+else
+    export ENABLE_LIVE_POLLING="false"
+fi
+export LIVE_POLL_INTERVAL_SEC="$(bashio::config 'LIVE_POLL_INTERVAL_SEC' '5')"
 export ENABLE_FIRST_POLL_DELAY="true"  # FROZEN 2026-10-23
 export RPC_FIRST_POLL_DELAY_SEC="30"  # FROZEN 2026-10-23
 export ENABLE_HTTP_REPORT_PERIOD="false"  # FROZEN 2026-10-23
 export HTTP_REPORT_PERIOD_SEC="10"  # FROZEN 2026-10-23
-export ENABLE_APP_ACK="$(bashio::config 'ENABLE_APP_ACK' 'true')"
-export ENABLE_PARAM_CONTROLS="$(bashio::config 'ENABLE_PARAM_CONTROLS' 'true')"
+if bashio::config.true 'ENABLE_APP_ACK'; then
+    export ENABLE_APP_ACK="true"
+else
+    export ENABLE_APP_ACK="false"
+fi
+# Force-disable legacy POW-RELAB CSPA Spanish parameter controls on PJ7858503:
+# bashio::config with a 'true' fallback evaluates jq `false // empty` to empty
+# and returns 'true', which previously kept re-publishing all 31 Spanish controls.
+export ENABLE_PARAM_CONTROLS="false"
 export SISELI_PORTAL_USER="$(bashio::config 'SISELI_PORTAL_USER' '')"
 export SISELI_DTU_ID="$(bashio::config 'SISELI_DTU_ID' '')"
 export SISELI_DTU_SERIAL="$(bashio::config 'SISELI_DTU_SERIAL' '')"
