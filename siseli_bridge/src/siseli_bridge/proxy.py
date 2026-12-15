@@ -194,6 +194,7 @@ class DummySiseliCloud:
         self._manual_lock = threading.Lock()
         self._manual_counter = 0
         self._protocol_recovery_attempted = False
+        self._pending_modbus_write = None
 
     def send_manual_rpc(self) -> bool:
         """Send a single dev_rpc request right now, independent of the
@@ -347,32 +348,63 @@ class DummySiseliCloud:
             )
             return True
 
-    def send_modbus_write_register(self, reg_addr: int, value: int) -> bool:
-        """Send one CRC-verified Modbus RTU Slave 5 FC=0x06 (Write Single Holding
-        Register) command over the local isolated-cloud dev_rpc channel."""
-        if not ISOLATE_CLOUD:
-            log("[MODBUS WRITE] Skipped: only available when ISOLATE_CLOUD=true", level="warning")
-            return False
-        if not (0 <= reg_addr <= 0xFFFF) or not (0 <= value <= 0xFFFF):
-            log(f"[MODBUS WRITE] Out-of-range reg=0x{reg_addr:04X} value={value}", level="warning")
-            return False
-
-        body = bytearray([
-            0x05,
-            0x06,
-            (reg_addr >> 8) & 0xFF,
-            reg_addr & 0xFF,
-            (value >> 8) & 0xFF,
-            value & 0xFF,
-        ])
+    @staticmethod
+    def _append_modbus_crc16(body: bytearray) -> bytes:
         crc = 0xFFFF
         for b in body:
             crc ^= b
             for _ in range(8):
                 crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
-        body.extend(crc.to_bytes(2, "little"))
-        frame = bytes(body)
+        out = bytearray(body)
+        out.extend(crc.to_bytes(2, "little"))
+        return bytes(out)
 
+    @classmethod
+    def build_modbus_write_variants(cls, reg_addr: int, value: int):
+        """Build ordered Modbus Slave 5 write candidate frames for (reg_addr, value).
+
+        Primary frame is standard FC=0x06 big-endian (matching ESPHome modbus_controller
+        for PowMr writable registers 5002+ / 0x138A+). When 1 <= value <= 0xFF, byte-swapped
+        little-endian frames are also safe fallback candidates because 256*value >= 256 is
+        always outside the valid 2..125 A range if decoded big-endian."""
+        reg_hi = (reg_addr >> 8) & 0xFF
+        reg_lo = reg_addr & 0xFF
+        val_hi = (value >> 8) & 0xFF
+        val_lo = value & 0xFF
+
+        variants = [
+            (
+                "FC=0x06 BE",
+                cls._append_modbus_crc16(bytearray([0x05, 0x06, reg_hi, reg_lo, val_hi, val_lo])),
+            ),
+        ]
+        if 1 <= value <= 0xFF:
+            variants.append(
+                (
+                    "FC=0x06 LE",
+                    cls._append_modbus_crc16(bytearray([0x05, 0x06, reg_hi, reg_lo, val_lo, val_hi])),
+                )
+            )
+        variants.append(
+            (
+                "FC=0x10 BE",
+                cls._append_modbus_crc16(
+                    bytearray([0x05, 0x10, reg_hi, reg_lo, 0x00, 0x01, 0x02, val_hi, val_lo])
+                ),
+            )
+        )
+        if 1 <= value <= 0xFF:
+            variants.append(
+                (
+                    "FC=0x10 LE",
+                    cls._append_modbus_crc16(
+                        bytearray([0x05, 0x10, reg_hi, reg_lo, 0x00, 0x01, 0x02, val_lo, val_hi])
+                    ),
+                )
+            )
+        return variants
+
+    def _send_modbus_frame(self, frame: bytes, label: str, reg_addr: int, value: int) -> bool:
         with self._manual_lock:
             sock = self.active_socket
             device_id = self.active_device_id
@@ -406,11 +438,96 @@ class DummySiseliCloud:
 
             self._manual_counter += 1
             log(
-                f"[MODBUS WRITE] Sent Slave 5 FC=0x06 reg=0x{reg_addr:04X} "
+                f"[MODBUS WRITE] Sent Slave 5 {label} reg=0x{reg_addr:04X} ({reg_addr}) "
                 f"value={value} (hex={frame.hex()})",
                 level="info",
             )
             return True
+
+    def send_modbus_write_register(self, reg_addr: int, value: int) -> bool:
+        """Send a CRC-verified Modbus RTU Slave 5 write command over local dev_rpc,
+        with automatic fallback across (FC=0x06 BE/LE, FC=0x10 BE/LE) if the DSP
+        replies with a Modbus exception."""
+        if not ISOLATE_CLOUD:
+            log("[MODBUS WRITE] Skipped: only available when ISOLATE_CLOUD=true", level="warning")
+            return False
+        if not (0 <= reg_addr <= 0xFFFF) or not (0 <= value <= 0xFFFF):
+            log(f"[MODBUS WRITE] Out-of-range reg=0x{reg_addr:04X} value={value}", level="warning")
+            return False
+
+        variants = self.build_modbus_write_variants(reg_addr, value)
+        first_label, first_frame = variants[0]
+        self._pending_modbus_write = {
+            "reg": reg_addr,
+            "value": value,
+            "last_label": first_label,
+            "remaining": list(variants[1:]),
+            "ts": time.monotonic(),
+        }
+        sent = self._send_modbus_frame(first_frame, first_label, reg_addr, value)
+        if not sent:
+            self._pending_modbus_write = None
+        return sent
+
+    def _trigger_immediate_ci_poll(self) -> None:
+        with self._manual_lock:
+            sock = self.active_socket
+            device_id = self.active_device_id
+            if not sock or not device_id:
+                return
+            self._manual_counter += 1
+            try:
+                _send_ci_request(sock, device_id, self._manual_counter)
+            except Exception as exc:
+                log(f"[MODBUS WRITE] Follow-up r8BV poll failed: {exc}", level="warning")
+
+    def handle_modbus_write_reply(self, raw: bytes) -> None:
+        """React to a Slave 5 Modbus write echo (0x06/0x10) or exception (0x86/0x90)."""
+        if not raw or len(raw) < 5 or raw[0] != 0x05:
+            return
+        fn = raw[1]
+        pending = self._pending_modbus_write
+        if fn in (0x06, 0x10):
+            used_label = pending["last_label"] if pending else f"FC=0x{fn:02X}"
+            self._pending_modbus_write = None
+            log(
+                f"[MODBUS WRITE] Confirmed accepted by inverter using {used_label}; "
+                f"scheduling immediate r8BV refresh",
+                level="info",
+            )
+            t = threading.Timer(0.5, self._trigger_immediate_ci_poll)
+            t.daemon = True
+            t.start()
+            return
+
+        if fn in (0x86, 0x90):
+            exc_code = raw[2]
+            if pending and (time.monotonic() - pending["ts"] < 8.0) and pending["remaining"]:
+                next_label, next_frame = pending["remaining"].pop(0)
+                pending["last_label"] = next_label
+                pending["ts"] = time.monotonic()
+                reg_addr = pending["reg"]
+                val = pending["value"]
+                log(
+                    f"[MODBUS WRITE] Exception 0x{exc_code:02X} on previous attempt; "
+                    f"trying fallback {next_label} for reg=0x{reg_addr:04X} ({reg_addr}) value={val}",
+                    level="warning",
+                )
+                t = threading.Timer(
+                    0.4,
+                    self._send_modbus_frame,
+                    args=(next_frame, next_label, reg_addr, val),
+                )
+                t.daemon = True
+                t.start()
+            else:
+                self._pending_modbus_write = None
+                log(
+                    f"[MODBUS WRITE] All framing variants rejected with exception 0x{exc_code:02X}. "
+                    f"Note: PowMr Program 11 (5024 / 0x13A0) typically requires discrete values "
+                    f"(2, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 A).",
+                    level="warning",
+                )
 
     def send_dtu_restart(self) -> bool:
         """Reboot the DTU by replaying the genuine cloud restart envelope.

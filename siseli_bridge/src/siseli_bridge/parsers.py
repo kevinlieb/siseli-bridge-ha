@@ -451,6 +451,24 @@ class SolarParser:
         return crc == expected
 
     @staticmethod
+    def _verify_modbus_crc16_any_endian(frame: bytes) -> bool:
+        """Verify Modbus CRC-16 accepting either standard little-endian CRC bytes
+        or the PowMr DSP's big-endian exception-frame CRC (e.g. 05 86 82 C0 83)."""
+        if len(frame) < 5:
+            return False
+        crc = 0xFFFF
+        for byte in frame[:-2]:
+            crc ^= byte
+            for _ in range(8):
+                if crc & 1:
+                    crc = (crc >> 1) ^ 0xA001
+                else:
+                    crc >>= 1
+        le_expected = frame[-2] | (frame[-1] << 8)
+        be_expected = (frame[-2] << 8) | frame[-1]
+        return crc == le_expected or crc == be_expected
+
+    @staticmethod
     def _extract_modbus_words(frame: bytes) -> Optional[List[int]]:
         if not frame or len(frame) < 7:
             return None
@@ -649,7 +667,7 @@ class SolarParser:
                 raw = SolarParser._safe_b64decode(possible_value)
                 if raw and raw.startswith(b"VPHB"):
                     found.append(("OgBU", possible_value))
-                elif raw and len(raw) >= 5 and raw[0] == 0x05 and raw[1] in (0x06, 0x10, 0x86, 0x90) and SolarParser._verify_modbus_crc16(raw):
+                elif raw and len(raw) >= 5 and raw[0] == 0x05 and raw[1] in (0x06, 0x10, 0x86, 0x90) and SolarParser._verify_modbus_crc16_any_endian(raw):
                     if raw[1] in (0x86, 0x90):
                         exc_code = raw[2]
                         log(
@@ -1752,6 +1770,16 @@ class SolarParser:
                         tokens=raw_tokens,
                         hex_preview=blocks[block_name][:256].hex(),
                     )
+
+            if "MODBUS_WRITE_ACK" in blocks:
+                ack_raw = blocks.pop("MODBUS_WRITE_ACK")
+                try:
+                    from .proxy import proxy_server
+                    proxy_server.handle_modbus_write_reply(ack_raw)
+                except Exception as _ack_exc:
+                    log(f"[MODBUS WRITE REPLY] Handler error: {_ack_exc}", level="warning")
+                if not blocks:
+                    return True
 
             if not blocks and LOG_UNPARSED_PUBLISH:
                 log_payload_preview("[UNPARSED PAYLOAD: NO BLOCKS]", payload_bytes, topic=source_topic)

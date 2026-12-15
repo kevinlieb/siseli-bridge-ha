@@ -164,28 +164,30 @@ MODBUS_COMMAND_PREFIX = f"{DEVICE_ID}/cmd/modbus/"
 PARAM_STATE_TOPIC = f"{DEVICE_ID}/params/state"
 PARAM_COMMAND_PREFIX = f"{DEVICE_ID}/cmd/param/"
 
-# Verified writable PJ7858503 Modbus Slave 5 holding registers (Sgx0 block).
-# Bound directly to their live telemetry state_topic so Home Assistant always
-# displays the real hardware-confirmed value rather than "unknown".
+# Verified writable PJ7858503 / PowMr Slave 5 configuration holding registers.
+# Read-only status mirrors live in 4501..4587 (0x1195..0x11EB, polled by r8BV),
+# whereas writable settings live at +481 in 5002+ (0x138A+):
+#   - Program 11 Max Utility Charge Current: write 5024 (0x13A0), read 4543 (0x11BF)
+#   - Program 02 Max Total Charge Current:   write 5022 (0x139E), read 4541 (0x11BD)
 PJ7858503_NUMBER_CONTROLS = {
     "max_grid_charge_current_a": {
         "name": "Max Utility Charge Current",
-        "reg": 0x11BF,
+        "reg": 0x13A0,
         "group": "grid",
         "state_key": "max_grid_charge_current_a",
         "min": 2,
-        "max": 80,
+        "max": 100,
         "step": 1,
         "unit": "A",
         "icon": "mdi:transmission-tower-import",
     },
     "max_charge_current_a": {
         "name": "Max Total Charge Current",
-        "reg": 0x11BD,
+        "reg": 0x139E,
         "group": "battery",
         "state_key": "max_charge_current_a",
         "min": 10,
-        "max": 100,
+        "max": 125,
         "step": 1,
         "unit": "A",
         "icon": "mdi:current-dc",
