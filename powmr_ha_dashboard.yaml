@@ -78,6 +78,15 @@ views:
             name: MPPT Charging State
 
       - type: entities
+        title: Charging Current Limits (Writable)
+        show_header_toggle: false
+        entities:
+          - entity: number.siseli_inverter_1_siseli_max_utility_charge_current
+            name: Max Utility (AC Grid) Charge Current (48V DC A)
+          - entity: number.siseli_inverter_1_siseli_max_total_charge_current
+            name: Max Combined (Solar + Grid) Charge Current (48V DC A)
+
+      - type: entities
         title: 48V Battery Bank
         show_header_toggle: false
         entities:

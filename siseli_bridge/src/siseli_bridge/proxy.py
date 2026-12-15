@@ -347,6 +347,71 @@ class DummySiseliCloud:
             )
             return True
 
+    def send_modbus_write_register(self, reg_addr: int, value: int) -> bool:
+        """Send one CRC-verified Modbus RTU Slave 5 FC=0x06 (Write Single Holding
+        Register) command over the local isolated-cloud dev_rpc channel."""
+        if not ISOLATE_CLOUD:
+            log("[MODBUS WRITE] Skipped: only available when ISOLATE_CLOUD=true", level="warning")
+            return False
+        if not (0 <= reg_addr <= 0xFFFF) or not (0 <= value <= 0xFFFF):
+            log(f"[MODBUS WRITE] Out-of-range reg=0x{reg_addr:04X} value={value}", level="warning")
+            return False
+
+        body = bytearray([
+            0x05,
+            0x06,
+            (reg_addr >> 8) & 0xFF,
+            reg_addr & 0xFF,
+            (value >> 8) & 0xFF,
+            value & 0xFF,
+        ])
+        crc = 0xFFFF
+        for b in body:
+            crc ^= b
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        body.extend(crc.to_bytes(2, "little"))
+        frame = bytes(body)
+
+        with self._manual_lock:
+            sock = self.active_socket
+            device_id = self.active_device_id
+            if not sock or not device_id:
+                log("[MODBUS WRITE] Inverter is not currently connected", level="warning")
+                return False
+
+            alphabet = string.ascii_letters + string.digits
+            payload_obj = {
+                "c": 5,
+                "t": "".join(secrets.choice(alphabet) for _ in range(8)),
+                "s": "".join(secrets.choice(alphabet) for _ in range(9)),
+                "i": 503,
+                "b": {
+                    "ci": base64.b64encode(frame).decode("ascii"),
+                    "no": 0,
+                    "rs": 0,
+                },
+            }
+            topic = f"dtu/{device_id}/sub/service/dev_rpc"
+            try:
+                pkt = make_mqtt_publish_packet(
+                    topic,
+                    _encode_app_payload(payload_obj),
+                    packet_id=0,
+                )
+                sock.sendall(pkt)
+            except Exception as exc:
+                log(f"[MODBUS WRITE] Send failed: {exc}", level="error")
+                return False
+
+            self._manual_counter += 1
+            log(
+                f"[MODBUS WRITE] Sent Slave 5 FC=0x06 reg=0x{reg_addr:04X} "
+                f"value={value} (hex={frame.hex()})",
+                level="info",
+            )
+            return True
+
     def send_dtu_restart(self) -> bool:
         """Reboot the DTU by replaying the genuine cloud restart envelope.
 

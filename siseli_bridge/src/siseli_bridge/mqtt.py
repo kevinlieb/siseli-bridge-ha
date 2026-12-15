@@ -160,8 +160,37 @@ MANUAL_RPC_PRESS_PAYLOAD = "PRESS"
 MANUAL_PAYLOAD_COMMAND_TOPIC = f"{DEVICE_ID}/cmd/manual_payload"
 RESTART_DTU_COMMAND_TOPIC = f"{DEVICE_ID}/cmd/restart_dtu"
 RESTART_DTU_PRESS_PAYLOAD = "PRESS"
+MODBUS_COMMAND_PREFIX = f"{DEVICE_ID}/cmd/modbus/"
 PARAM_STATE_TOPIC = f"{DEVICE_ID}/params/state"
 PARAM_COMMAND_PREFIX = f"{DEVICE_ID}/cmd/param/"
+
+# Verified writable PJ7858503 Modbus Slave 5 holding registers (Sgx0 block).
+# Bound directly to their live telemetry state_topic so Home Assistant always
+# displays the real hardware-confirmed value rather than "unknown".
+PJ7858503_NUMBER_CONTROLS = {
+    "max_grid_charge_current_a": {
+        "name": "Max Utility Charge Current",
+        "reg": 0x11BF,
+        "group": "grid",
+        "state_key": "max_grid_charge_current_a",
+        "min": 2,
+        "max": 80,
+        "step": 1,
+        "unit": "A",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "max_charge_current_a": {
+        "name": "Max Total Charge Current",
+        "reg": 0x11BD,
+        "group": "battery",
+        "state_key": "max_charge_current_a",
+        "min": 10,
+        "max": 100,
+        "step": 1,
+        "unit": "A",
+        "icon": "mdi:current-dc",
+    },
+}
 
 
 def param_command_topic(key: str) -> str:
@@ -351,6 +380,33 @@ def unpublish_legacy_entities() -> None:
     log("[HA MQTT] Purged legacy Spanish CSPA controls and unused sensors", level="info")
 
 
+def publish_pj7858503_controls_discovery() -> None:
+    """Publish verified English Modbus number controls for PJ7858503."""
+    main_dev = device_id_for_group("main")
+    for key, meta in PJ7858503_NUMBER_CONTROLS.items():
+        grp = str(meta["group"])
+        topic = f"{MQTT_DISCOVERY_PREFIX}/number/{main_dev}/pj_{key}/config"
+        payload = {
+            "name": display_sensor_name(str(meta["name"])),
+            "unique_id": f"{main_dev}_pj_{key}",
+            "state_topic": state_topic_for_group(grp),
+            "value_template": f"{{{{ value_json.{meta['state_key']} }}}}",
+            "command_topic": f"{MODBUS_COMMAND_PREFIX}{key}",
+            "availability_topic": availability_topic_for_group(grp),
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "min": meta["min"],
+            "max": meta["max"],
+            "step": meta["step"],
+            "unit_of_measurement": meta["unit"],
+            "mode": "box",
+            "icon": meta["icon"],
+            "entity_category": "config",
+            "device": device_info("main"),
+        }
+        client.publish(topic, json.dumps(payload), retain=True)
+
+
 def publish_discovery() -> None:
     unpublish_legacy_entities()
     published_count = 0
@@ -361,6 +417,7 @@ def publish_discovery() -> None:
         published_count += 1
 
     publish_restart_dtu_button_discovery()
+    publish_pj7858503_controls_discovery()
     if ENABLE_PARAM_CONTROLS:
         publish_param_discovery()
 
@@ -397,6 +454,7 @@ def on_connect(_client, _userdata, _flags, rc, _properties=None):
         client.subscribe(MANUAL_RPC_COMMAND_TOPIC, qos=1)
         client.subscribe(MANUAL_PAYLOAD_COMMAND_TOPIC, qos=1)
         client.subscribe(RESTART_DTU_COMMAND_TOPIC, qos=1)
+        client.subscribe(f"{MODBUS_COMMAND_PREFIX}+", qos=1)
         if ENABLE_PARAM_CONTROLS:
             client.subscribe(f"{PARAM_COMMAND_PREFIX}+", qos=1)
             if _params.current_display_values():
@@ -461,6 +519,32 @@ def on_message(_client, _userdata, msg):
     if getattr(msg, "retain", False):
         client.publish(msg.topic, payload=b"", retain=True)
         log(f"[HA MQTT] Dropped retained command payload on {msg.topic}", level="warning")
+        return
+
+    if msg.topic.startswith(MODBUS_COMMAND_PREFIX):
+        key = msg.topic[len(MODBUS_COMMAND_PREFIX):]
+        meta = PJ7858503_NUMBER_CONTROLS.get(key)
+        if not meta:
+            log(f"[MODBUS WRITE] Unknown control topic: {msg.topic}", level="warning")
+            return
+        global _last_param_write_ts
+        now = time.monotonic()
+        if now - _last_param_write_ts < _PARAM_WRITE_MIN_INTERVAL:
+            log(f"[MODBUS WRITE] Throttled repeated command for {key}", level="warning")
+            return
+        raw_val = msg.payload.decode("utf-8", errors="ignore").strip()
+        try:
+            int_val = int(round(float(raw_val)))
+        except ValueError:
+            log(f"[MODBUS WRITE] Non-numeric value {raw_val!r} for {key}", level="warning")
+            return
+        min_v = int(meta["min"])  # type: ignore[arg-type]
+        max_v = int(meta["max"])  # type: ignore[arg-type]
+        if not (min_v <= int_val <= max_v):
+            log(f"[MODBUS WRITE] Rejected {int_val} for {key} (allowed {min_v}..{max_v})", level="warning")
+            return
+        _last_param_write_ts = now
+        proxy_server.send_modbus_write_register(int(meta["reg"]), int_val)  # type: ignore[arg-type]
         return
 
     if ENABLE_PARAM_CONTROLS and msg.topic.startswith(PARAM_COMMAND_PREFIX):

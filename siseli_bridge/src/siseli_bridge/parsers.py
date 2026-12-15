@@ -649,6 +649,23 @@ class SolarParser:
                 raw = SolarParser._safe_b64decode(possible_value)
                 if raw and raw.startswith(b"VPHB"):
                     found.append(("OgBU", possible_value))
+                elif raw and len(raw) >= 5 and raw[0] == 0x05 and raw[1] in (0x06, 0x10, 0x86, 0x90) and SolarParser._verify_modbus_crc16(raw):
+                    if raw[1] in (0x86, 0x90):
+                        exc_code = raw[2]
+                        log(
+                            f"[MODBUS WRITE REPLY] Inverter returned Modbus EXCEPTION "
+                            f"fn=0x{raw[1]:02X} code=0x{exc_code:02X} hex={raw.hex()}",
+                            level="warning",
+                        )
+                    else:
+                        reg_echo = int.from_bytes(raw[2:4], "big") if len(raw) >= 6 else 0
+                        val_echo = int.from_bytes(raw[4:6], "big") if len(raw) >= 6 else 0
+                        log(
+                            f"[MODBUS WRITE REPLY] SUCCESS fn=0x{raw[1]:02X} "
+                            f"reg=0x{reg_echo:04X} val={val_echo} hex={raw.hex()}",
+                            level="info",
+                        )
+                    found.append(("MODBUS_WRITE_ACK", possible_value))
                 elif raw and SolarParser._extract_modbus_words(raw) is not None:
                     byte_count = raw[2]
                     if byte_count == 0x92:
