@@ -14,6 +14,7 @@ SENSORS: Dict[str, Dict[str, object]] = {
     "status_code": sensor("Device Info - Status Code", icon="mdi:identifier", entity_category="diagnostic"),
     "firmware_version": sensor("Device Info - Firmware Version", icon="mdi:chip", entity_category="diagnostic"),
     "controller_program_version": sensor("Device Info - Controller Program Version", icon="mdi:chip", entity_category="diagnostic"),
+    "runtime_hours": sensor("Device Info - Total Runtime", unit="h", device_class="duration", state_class="total_increasing", icon="mdi:timer-outline", entity_category="diagnostic"),
 
     # Battery / BMS main page
     "bat_v": sensor("Battery Status - Battery Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:battery"),
@@ -30,6 +31,8 @@ SENSORS: Dict[str, Dict[str, object]] = {
 
     # Load page
     "out_v": sensor("Load Status - Output Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:power-plug"),
+    "out_v_l1": sensor("Load Status - Output Voltage L1", unit="V", device_class="voltage", state_class="measurement", icon="mdi:power-plug-outline"),
+    "out_v_l2": sensor("Load Status - Output Voltage L2", unit="V", device_class="voltage", state_class="measurement", icon="mdi:power-plug-outline"),
     "out_hz": sensor("Load Status - Output Frequency", unit="Hz", device_class="frequency", state_class="measurement", icon="mdi:current-ac"),
     "load_w": sensor("Load Status - Output Active Power", unit="W", device_class="power", state_class="measurement", icon="mdi:home-lightning-bolt"),
     "load_va": sensor("Load Status - Output Apparent Power", unit="VA", device_class="apparent_power", state_class="measurement", icon="mdi:flash"),

@@ -233,6 +233,7 @@ class TestParsers(unittest.TestCase):
             ),
             "seO5": bytes.fromhex("0503026615a3eb"),
             "aKuG": bytes.fromhex("05031687074d010500000014013e01580100000000000000000758"),
+            "ZMnp": bytes.fromhex("05030ea2040000ae040000000000009b003eb5"),
         }
         state = SolarParser._try_pj7858503_modbus(blocks)
         self.assertEqual(state["model_code"], "PJ7858503")
@@ -246,13 +247,15 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(state["bat_cap"], 100)
         self.assertEqual(state["bms_current_soc"], 100)
         self.assertEqual(state["out_v"], 216.5)
+        self.assertEqual(state["out_v_l1"], 118.6)
+        self.assertEqual(state["out_v_l2"], 119.8)
         self.assertEqual(state["out_hz"], 50.4)
         self.assertEqual(state["load_va"], 967)
         self.assertEqual(state["load_w"], 785)
         self.assertEqual(state["load_pct"], 16)
         self.assertEqual(state["rated_power_w"], 6000)
         self.assertEqual(state["bat_series_count"], 4.0)
-        self.assertEqual(state["firmware_version"], "54.78")
+        self.assertEqual(state["runtime_hours"], 91.3)
         self.assertEqual(state["bulk_charge_voltage_v"], 56.4)
         self.assertEqual(state["float_charge_voltage_v"], 54.0)
         self.assertEqual(state["battery_cutoff_voltage_v"], 42.0)

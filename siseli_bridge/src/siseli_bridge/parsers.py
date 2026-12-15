@@ -590,16 +590,20 @@ class SolarParser:
             state["battery_cutoff_voltage_v"] = round(regs[0x11C4] * 0.1, 1)
 
         if 0x11C9 in regs and regs[0x11C9] > 0:
-            fw = regs[0x11C9]
-            fw_str = f"{fw // 100}.{fw % 100:02d}"
-            state["firmware_version"] = fw_str
-            state["software_version"] = fw_str
+            # On POW-LVM6K-SP (PJ7858503), 0x11C9 (seO5) increments by 1 per minute of runtime
+            state["runtime_hours"] = round(regs[0x11C9] / 60.0, 1)
 
         if 0x11D3 in regs and regs[0x11D3] > 0:
             state["bus_voltage_v"] = round(regs[0x11D3] * 0.1, 1)
+        elif 0x11A5 in regs and 200 <= regs[0x11A5] <= 600:
+            state["bus_voltage_v"] = float(regs[0x11A5])
 
         if 0x11D4 in regs and 0 < regs[0x11D4] <= 1500:
             inv_temp = round(regs[0x11D4] * 0.1, 1)
+            state["inverter_temperature_c"] = inv_temp
+            state["bat_temp"] = inv_temp
+        elif 0x11A3 in regs and 0 < regs[0x11A3] <= 120:
+            inv_temp = float(regs[0x11A3])
             state["inverter_temperature_c"] = inv_temp
             state["bat_temp"] = inv_temp
 
@@ -607,6 +611,11 @@ class SolarParser:
             ctrl_temp = round(regs[0x11D8] * 0.1, 1)
             state["controller_temp_c"] = ctrl_temp
             state["pv_temp"] = ctrl_temp
+
+        if 0x11E5 in regs and 500 <= regs[0x11E5] <= 3000:
+            state["out_v_l1"] = round(regs[0x11E5] * 0.1, 1)
+        if 0x11E7 in regs and 500 <= regs[0x11E7] <= 3000:
+            state["out_v_l2"] = round(regs[0x11E7] * 0.1, 1)
 
         return state
 

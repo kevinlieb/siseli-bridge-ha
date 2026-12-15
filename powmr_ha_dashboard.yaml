@@ -1,0 +1,140 @@
+title: PowMr 6kW Solar Inverter
+views:
+  - title: Solar & Inverter
+    path: solar-inverter
+    icon: mdi:solar-power-variant
+    cards:
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: gauge
+            entity: sensor.siseli_battery_capacity
+            name: Battery SOC
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 50
+              yellow: 25
+              red: 0
+          - type: gauge
+            entity: sensor.siseli_pv_power
+            name: Solar PV Power
+            min: 0
+            max: 6000
+            needle: true
+          - type: gauge
+            entity: sensor.siseli_output_active_power
+            name: Home Load (W)
+            min: 0
+            max: 6000
+            needle: true
+          - type: gauge
+            entity: sensor.siseli_output_load_percent
+            name: Inverter Load %
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 0
+              yellow: 70
+              red: 90
+
+      - type: entities
+        title: Split-Phase AC Output (120V / 60Hz)
+        show_header_toggle: false
+        entities:
+          - entity: sensor.siseli_mode
+            name: Operating Mode
+          - entity: sensor.siseli_output_voltage
+            name: Output Voltage
+          - entity: sensor.siseli_output_voltage_l1
+            name: Leg 1 Voltage (L1)
+          - entity: sensor.siseli_output_voltage_l2
+            name: Leg 2 Voltage (L2)
+          - entity: sensor.siseli_output_frequency
+            name: Output Frequency
+          - entity: sensor.siseli_output_active_power
+            name: Active Load Power
+          - entity: sensor.siseli_output_apparent_power
+            name: Apparent Load Power
+          - entity: sensor.siseli_output_load_percent
+            name: Load Percentage
+
+      - type: entities
+        title: Solar PV Array
+        show_header_toggle: false
+        entities:
+          - entity: sensor.siseli_pv_power
+            name: Solar Power
+          - entity: sensor.siseli_pv_voltage
+            name: PV String Voltage
+          - entity: sensor.siseli_pv_current
+            name: PV Current
+          - entity: sensor.siseli_controller_charging_current
+            name: Solar Battery Charge Current
+          - entity: sensor.siseli_solar_charging_switch
+            name: MPPT Charging State
+
+      - type: entities
+        title: 48V Battery Bank
+        show_header_toggle: false
+        entities:
+          - entity: sensor.siseli_battery_status
+            name: Battery State
+          - entity: sensor.siseli_battery_capacity
+            name: State of Charge (SOC)
+          - entity: sensor.siseli_battery_voltage
+            name: Battery Voltage
+          - entity: sensor.siseli_inverter_charging_current
+            name: Charging Current
+          - entity: sensor.siseli_battery_discharge_current
+            name: Discharging Current
+          - entity: sensor.siseli_bulk_charging_voltage
+            name: Bulk Charge Target
+          - entity: sensor.siseli_float_charging_voltage
+            name: Float Charge Target
+          - entity: sensor.siseli_cut_off_voltage
+            name: Low-Voltage Cut-Off
+
+      - type: entities
+        title: Grid Input & System Health
+        show_header_toggle: false
+        entities:
+          - entity: sensor.siseli_ac_input_voltage
+            name: AC Grid Input Voltage
+          - entity: sensor.siseli_mains_frequency
+            name: AC Grid Frequency
+          - entity: sensor.siseli_grid_power
+            name: Grid Power Draw
+          - entity: sensor.siseli_inverter_temperature
+            name: Inverter Temperature
+          - entity: sensor.siseli_dc_bus_voltage
+            name: Internal DC Bus Voltage
+          - entity: sensor.siseli_rated_output_power
+            name: Rated Output Power
+          - entity: sensor.siseli_total_runtime
+            name: Cumulative Runtime
+          - entity: sensor.siseli_status_code
+            name: Fault Code (0 = Normal)
+
+      - type: history-graph
+        title: Power History (24h)
+        hours_to_show: 24
+        entities:
+          - entity: sensor.siseli_pv_power
+            name: Solar PV
+          - entity: sensor.siseli_output_active_power
+            name: AC Load
+          - entity: sensor.siseli_grid_power
+            name: Grid
+
+      - type: history-graph
+        title: Battery Voltage & SOC (24h)
+        hours_to_show: 24
+        entities:
+          - entity: sensor.siseli_battery_voltage
+            name: Battery V
+          - entity: sensor.siseli_battery_capacity
+            name: Battery %

@@ -174,7 +174,7 @@ def publish_manual_rpc_button_discovery() -> None:
     group_device_id = device_id_for_group("main")
     topic = f"{MQTT_DISCOVERY_PREFIX}/button/{group_device_id}/manual_rpc/config"
     payload = {
-        "name": display_sensor_name("RPC Poll (plantilla)"),
+        "name": display_sensor_name("Manual Poll"),
         "unique_id": f"{group_device_id}_manual_rpc",
         "command_topic": MANUAL_RPC_COMMAND_TOPIC,
         "payload_press": MANUAL_RPC_PRESS_PAYLOAD,
@@ -183,6 +183,7 @@ def publish_manual_rpc_button_discovery() -> None:
         "payload_not_available": "offline",
         "device": device_info("main"),
         "icon": "mdi:send",
+        "entity_category": "diagnostic",
     }
     client.publish(topic, json.dumps(payload), retain=True)
 
@@ -194,7 +195,7 @@ def publish_restart_dtu_button_discovery() -> None:
     group_device_id = device_id_for_group("main")
     topic = f"{MQTT_DISCOVERY_PREFIX}/button/{group_device_id}/restart_dtu/config"
     payload = {
-        "name": display_sensor_name("Restart DTU"),
+        "name": display_sensor_name("Restart Dongle"),
         "unique_id": f"{group_device_id}_restart_dtu",
         "command_topic": RESTART_DTU_COMMAND_TOPIC,
         "payload_press": RESTART_DTU_PRESS_PAYLOAD,
@@ -203,6 +204,7 @@ def publish_restart_dtu_button_discovery() -> None:
         "payload_not_available": "offline",
         "device": device_info("main"),
         "icon": "mdi:restart",
+        "entity_category": "config",
     }
     client.publish(topic, json.dumps(payload), retain=True)
 
@@ -218,7 +220,7 @@ def publish_manual_payload_text_discovery() -> None:
     group_device_id = device_id_for_group("main")
     topic = f"{MQTT_DISCOVERY_PREFIX}/text/{group_device_id}/manual_payload/config"
     payload = {
-        "name": display_sensor_name("RPC Manual (JSON o texto libre)"),
+        "name": display_sensor_name("Manual RPC Payload"),
         "unique_id": f"{group_device_id}_manual_payload",
         "command_topic": MANUAL_PAYLOAD_COMMAND_TOPIC,
         "mode": "text",
@@ -228,17 +230,25 @@ def publish_manual_payload_text_discovery() -> None:
         "payload_not_available": "offline",
         "device": device_info("main"),
         "icon": "mdi:code-json",
+        "entity_category": "diagnostic",
     }
     client.publish(topic, json.dumps(payload), retain=True)
 
 
 def publish_param_discovery() -> None:
-    """Publish Home Assistant discovery for phase-1 parameter controls."""
-
-    if not ENABLE_PARAM_CONTROLS:
-        return
+    """Publish Home Assistant discovery for phase-1 parameter controls, or purge
+    any previously retained Spanish CSPA entities when disabled."""
 
     group_device_id = device_id_for_group("main")
+    if not ENABLE_PARAM_CONTROLS:
+        for key, meta in _params.CATALOG.items():
+            kind = meta.get("kind")
+            if kind in ("number", "select"):
+                topic = f"{MQTT_DISCOVERY_PREFIX}/{kind}/{group_device_id}/{key}/config"
+                client.publish(topic, payload=b"", retain=True)
+        client.publish(PARAM_STATE_TOPIC, payload=b"", retain=True)
+        log("[HA MQTT] Cleared retained legacy CSPA parameter controls", level="info")
+        return
     for key, meta in _params.CATALOG.items():
         base_payload = {
             "name": display_sensor_name(str(meta["name"])),
