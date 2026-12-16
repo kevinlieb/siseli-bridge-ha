@@ -261,6 +261,8 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(state["battery_cutoff_voltage_v"], 42.0)
         self.assertEqual(state["max_charge_current_a"], 120)
         self.assertEqual(state["max_grid_charge_current_a"], 40)
+        self.assertEqual(state["charger_source_priority"], "Solar first")
+        self.assertEqual(state["output_source_priority"], "Solar first (SUB)")
         self.assertEqual(state["bus_voltage_v"], 192.7)
         self.assertEqual(state["inverter_temperature_c"], 33.3)
         self.assertEqual(state["controller_temp_c"], 31.8)
@@ -334,13 +336,17 @@ class TestParsers(unittest.TestCase):
             self.assertEqual(words, [expected_val])
 
     def test_captured_modbus_exception_reply_and_writable_registers(self):
-        """Verify captured 'BYaCwIM=' (05 86 82 C0 83) exception CRC and 5024/5022 write variants."""
+        """Verify captured write replies ('BYaCwIM=' & 'BQYToAAK7ww=') and 5017/5018/5022/5024/5029 controls."""
         from src.siseli_bridge.proxy import DummySiseliCloud
 
         with mock.patch.dict(sys.modules, {"paho": mock.MagicMock(), "paho.mqtt": mock.MagicMock(), "paho.mqtt.client": mock.MagicMock()}):
             from src.siseli_bridge import mqtt as mqtt_mod
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["max_grid_charge_current_a"]["reg"], 0x13A0)
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["max_charge_current_a"]["reg"], 0x139E)
+            self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["battery_cutoff_voltage_v"]["reg"], 0x13A5)
+            self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["battery_cutoff_voltage_v"]["scale"], 10)
+            self.assertEqual(mqtt_mod.PJ7858503_SELECT_CONTROLS["charger_source_priority"]["reg"], 0x1399)
+            self.assertEqual(mqtt_mod.PJ7858503_SELECT_CONTROLS["output_source_priority"]["reg"], 0x139A)
 
         # Captured exception reply with big-endian CRC-16 (0xC083)
         exc_payload = b'\x00{"b":{"sa":"","co":"BYaCwIM=","no":0}}'
@@ -348,8 +354,12 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(pairs, [("MODBUS_WRITE_ACK", "BYaCwIM=")])
         self.assertTrue(SolarParser.parse_payload(exc_payload, source_topic="dtu/1/pub/service/dev_rpc_reply"))
 
-        variants = DummySiseliCloud.build_modbus_write_variants(0x13A0, 10)
-        self.assertEqual([label for label, _ in variants], ["FC=0x06 BE", "FC=0x06 LE", "FC=0x10 BE", "FC=0x10 LE"])
+        # Captured live success echo for 0x13A0=10 ('BQYToAAK7ww=' = 05 06 13 A0 00 0A EF 0C)
+        ok_pairs = SolarParser._walk_for_blocks({"b": {"sa": "", "co": "BQYToAAK7ww=", "no": 0}})
+        self.assertEqual(ok_pairs, [("MODBUS_WRITE_ACK", "BQYToAAK7ww=")])
+
+        variants = DummySiseliCloud.build_modbus_write_variants(0x13A5, 450)
+        self.assertEqual([label for label, _ in variants], ["FC=0x06 BE", "FC=0x10 BE"])
         for label, frame in variants:
             self.assertTrue(SolarParser._verify_modbus_crc16(frame), f"Bad CRC on {label}")
 

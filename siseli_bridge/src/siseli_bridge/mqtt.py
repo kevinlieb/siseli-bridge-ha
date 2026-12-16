@@ -167,8 +167,11 @@ PARAM_COMMAND_PREFIX = f"{DEVICE_ID}/cmd/param/"
 # Verified writable PJ7858503 / PowMr Slave 5 configuration holding registers.
 # Read-only status mirrors live in 4501..4587 (0x1195..0x11EB, polled by r8BV),
 # whereas writable settings live at +481 in 5002+ (0x138A+):
-#   - Program 11 Max Utility Charge Current: write 5024 (0x13A0), read 4543 (0x11BF)
+#   - Program 16 Charger Source Priority:    write 5017 (0x1399), read 4536 (0x11B8)
+#   - Program 01 Output Source Priority:     write 5018 (0x139A), read 4537 (0x11B9)
 #   - Program 02 Max Total Charge Current:   write 5022 (0x139E), read 4541 (0x11BD)
+#   - Program 11 Max Utility Charge Current: write 5024 (0x13A0), read 4543 (0x11BF)
+#   - Program 29 Battery Cut-off Voltage:    write 5029 (0x13A5), read 4548 (0x11C4) [x10]
 PJ7858503_NUMBER_CONTROLS = {
     "max_grid_charge_current_a": {
         "name": "Max Utility Charge Current",
@@ -178,6 +181,7 @@ PJ7858503_NUMBER_CONTROLS = {
         "min": 2,
         "max": 100,
         "step": 1,
+        "scale": 1,
         "unit": "A",
         "icon": "mdi:transmission-tower-import",
     },
@@ -189,8 +193,49 @@ PJ7858503_NUMBER_CONTROLS = {
         "min": 10,
         "max": 125,
         "step": 1,
+        "scale": 1,
         "unit": "A",
         "icon": "mdi:current-dc",
+    },
+    "battery_cutoff_voltage_v": {
+        "name": "Battery Cut-off Voltage",
+        "reg": 0x13A5,
+        "group": "battery",
+        "state_key": "battery_cutoff_voltage_v",
+        "min": 40.0,
+        "max": 52.0,
+        "step": 0.1,
+        "scale": 10,
+        "unit": "V",
+        "icon": "mdi:battery-alert",
+    },
+}
+
+PJ7858503_SELECT_CONTROLS = {
+    "charger_source_priority": {
+        "name": "Charger Source Priority",
+        "reg": 0x1399,
+        "group": "grid",
+        "state_key": "charger_source_priority",
+        "icon": "mdi:battery-charging-wireless",
+        "options": {
+            "Utility first": 0,
+            "Solar first": 1,
+            "Solar and Utility": 2,
+            "Only Solar": 3,
+        },
+    },
+    "output_source_priority": {
+        "name": "Output Source Priority",
+        "reg": 0x139A,
+        "group": "load",
+        "state_key": "output_source_priority",
+        "icon": "mdi:swap-horizontal-bold",
+        "options": {
+            "Utility first (USB)": 0,
+            "Solar first (SUB)": 1,
+            "SBU priority": 2,
+        },
     },
 }
 
@@ -383,7 +428,7 @@ def unpublish_legacy_entities() -> None:
 
 
 def publish_pj7858503_controls_discovery() -> None:
-    """Publish verified English Modbus number controls for PJ7858503."""
+    """Publish verified English Modbus number and select controls for PJ7858503."""
     main_dev = device_id_for_group("main")
     for key, meta in PJ7858503_NUMBER_CONTROLS.items():
         grp = str(meta["group"])
@@ -402,6 +447,26 @@ def publish_pj7858503_controls_discovery() -> None:
             "step": meta["step"],
             "unit_of_measurement": meta["unit"],
             "mode": "box",
+            "icon": meta["icon"],
+            "entity_category": "config",
+            "device": device_info("main"),
+        }
+        client.publish(topic, json.dumps(payload), retain=True)
+
+    for key, meta in PJ7858503_SELECT_CONTROLS.items():
+        grp = str(meta["group"])
+        options_dict = meta["options"]  # type: ignore[assignment]
+        topic = f"{MQTT_DISCOVERY_PREFIX}/select/{main_dev}/pj_{key}/config"
+        payload = {
+            "name": display_sensor_name(str(meta["name"])),
+            "unique_id": f"{main_dev}_pj_{key}",
+            "state_topic": state_topic_for_group(grp),
+            "value_template": f"{{{{ value_json.{meta['state_key']} }}}}",
+            "command_topic": f"{MODBUS_COMMAND_PREFIX}{key}",
+            "availability_topic": availability_topic_for_group(grp),
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "options": list(options_dict.keys()),  # type: ignore[union-attr]
             "icon": meta["icon"],
             "entity_category": "config",
             "device": device_info("main"),
@@ -526,8 +591,9 @@ def on_message(_client, _userdata, msg):
 
     if msg.topic.startswith(MODBUS_COMMAND_PREFIX):
         key = msg.topic[len(MODBUS_COMMAND_PREFIX):]
-        meta = PJ7858503_NUMBER_CONTROLS.get(key)
-        if not meta:
+        num_meta = PJ7858503_NUMBER_CONTROLS.get(key)
+        sel_meta = PJ7858503_SELECT_CONTROLS.get(key)
+        if not num_meta and not sel_meta:
             log(f"[MODBUS WRITE] Unknown control topic: {msg.topic}", level="warning")
             return
         now = time.monotonic()
@@ -535,18 +601,31 @@ def on_message(_client, _userdata, msg):
             log(f"[MODBUS WRITE] Throttled repeated command for {key}", level="warning")
             return
         raw_val = msg.payload.decode("utf-8", errors="ignore").strip()
+        if sel_meta is not None:
+            options_map = sel_meta["options"]  # type: ignore[assignment]
+            if raw_val not in options_map:  # type: ignore[operator]
+                log(f"[MODBUS WRITE] Invalid option {raw_val!r} for {key}", level="warning")
+                return
+            reg_val = int(options_map[raw_val])  # type: ignore[index]
+            _last_param_write_ts = now
+            proxy_server.send_modbus_write_register(int(sel_meta["reg"]), reg_val)  # type: ignore[arg-type]
+            return
+
+        assert num_meta is not None
         try:
-            int_val = int(round(float(raw_val)))
+            float_val = float(raw_val)
         except ValueError:
             log(f"[MODBUS WRITE] Non-numeric value {raw_val!r} for {key}", level="warning")
             return
-        min_v = int(meta["min"])  # type: ignore[arg-type]
-        max_v = int(meta["max"])  # type: ignore[arg-type]
-        if not (min_v <= int_val <= max_v):
-            log(f"[MODBUS WRITE] Rejected {int_val} for {key} (allowed {min_v}..{max_v})", level="warning")
+        min_v = float(num_meta["min"])  # type: ignore[arg-type]
+        max_v = float(num_meta["max"])  # type: ignore[arg-type]
+        if not (min_v - 1e-6 <= float_val <= max_v + 1e-6):
+            log(f"[MODBUS WRITE] Rejected {float_val} for {key} (allowed {min_v}..{max_v})", level="warning")
             return
+        scale = float(num_meta.get("scale", 1))  # type: ignore[arg-type]
+        reg_val = int(round(float_val * scale))
         _last_param_write_ts = now
-        proxy_server.send_modbus_write_register(int(meta["reg"]), int_val)  # type: ignore[arg-type]
+        proxy_server.send_modbus_write_register(int(num_meta["reg"]), reg_val)  # type: ignore[arg-type]
         return
 
     if ENABLE_PARAM_CONTROLS and msg.topic.startswith(PARAM_COMMAND_PREFIX):

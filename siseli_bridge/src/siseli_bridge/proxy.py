@@ -363,46 +363,26 @@ class DummySiseliCloud:
     def build_modbus_write_variants(cls, reg_addr: int, value: int):
         """Build ordered Modbus Slave 5 write candidate frames for (reg_addr, value).
 
-        Primary frame is standard FC=0x06 big-endian (matching ESPHome modbus_controller
-        for PowMr writable registers 5002+ / 0x138A+). When 1 <= value <= 0xFF, byte-swapped
-        little-endian frames are also safe fallback candidates because 256*value >= 256 is
-        always outside the valid 2..125 A range if decoded big-endian."""
+        Live POW-LVM6K-SP capture confirmed standard big-endian FC=0x06 is accepted
+        on 5002+ (0x138A+) writable registers (e.g. 05 06 13 A0 00 0A -> echo).
+        FC=0x10 big-endian is kept as a secondary fallback without byte-swapping."""
         reg_hi = (reg_addr >> 8) & 0xFF
         reg_lo = reg_addr & 0xFF
         val_hi = (value >> 8) & 0xFF
         val_lo = value & 0xFF
 
-        variants = [
+        return [
             (
                 "FC=0x06 BE",
                 cls._append_modbus_crc16(bytearray([0x05, 0x06, reg_hi, reg_lo, val_hi, val_lo])),
             ),
-        ]
-        if 1 <= value <= 0xFF:
-            variants.append(
-                (
-                    "FC=0x06 LE",
-                    cls._append_modbus_crc16(bytearray([0x05, 0x06, reg_hi, reg_lo, val_lo, val_hi])),
-                )
-            )
-        variants.append(
             (
                 "FC=0x10 BE",
                 cls._append_modbus_crc16(
                     bytearray([0x05, 0x10, reg_hi, reg_lo, 0x00, 0x01, 0x02, val_hi, val_lo])
                 ),
-            )
-        )
-        if 1 <= value <= 0xFF:
-            variants.append(
-                (
-                    "FC=0x10 LE",
-                    cls._append_modbus_crc16(
-                        bytearray([0x05, 0x10, reg_hi, reg_lo, 0x00, 0x01, 0x02, val_lo, val_hi])
-                    ),
-                )
-            )
-        return variants
+            ),
+        ]
 
     def _send_modbus_frame(self, frame: bytes, label: str, reg_addr: int, value: int) -> bool:
         with self._manual_lock:
@@ -521,11 +501,21 @@ class DummySiseliCloud:
                 t.daemon = True
                 t.start()
             else:
+                failed_reg = pending["reg"] if pending else 0
                 self._pending_modbus_write = None
+                if failed_reg == 0x13A5:
+                    hint = (
+                        "PowMr Program 29 (5029 / 0x13A5 Battery Cut-off Voltage) can only be "
+                        "modified when Program 05 (Battery Type) is set to USE (User-Defined)."
+                    )
+                else:
+                    hint = (
+                        "PowMr Program 11 (5024 / 0x13A0) requires discrete values "
+                        "(2, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 A)."
+                    )
                 log(
-                    f"[MODBUS WRITE] All framing variants rejected with exception 0x{exc_code:02X}. "
-                    f"Note: PowMr Program 11 (5024 / 0x13A0) typically requires discrete values "
-                    f"(2, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 A).",
+                    f"[MODBUS WRITE] Write to reg=0x{failed_reg:04X} rejected with exception "
+                    f"0x{exc_code:02X}. Note: {hint}",
                     level="warning",
                 )
 

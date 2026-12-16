@@ -435,6 +435,19 @@ class SolarParser:
         6: "Hybrid / Power Saving Mode",
     }
 
+    _PJ7858503_CHARGER_PRIORITY_LABELS: Dict[int, str] = {
+        0: "Utility first",
+        1: "Solar first",
+        2: "Solar and Utility",
+        3: "Only Solar",
+    }
+
+    _PJ7858503_OUTPUT_PRIORITY_LABELS: Dict[int, str] = {
+        0: "Utility first (USB)",
+        1: "Solar first (SUB)",
+        2: "SBU priority",
+    }
+
     @staticmethod
     def _verify_modbus_crc16(frame: bytes) -> bool:
         if len(frame) < 5:
@@ -595,6 +608,11 @@ class SolarParser:
 
         if 0x11B1 in regs:
             state["status_code"] = int(regs[0x11B1])
+
+        if 0x11B8 in regs and regs[0x11B8] in SolarParser._PJ7858503_CHARGER_PRIORITY_LABELS:
+            state["charger_source_priority"] = SolarParser._PJ7858503_CHARGER_PRIORITY_LABELS[regs[0x11B8]]
+        if 0x11B9 in regs and regs[0x11B9] in SolarParser._PJ7858503_OUTPUT_PRIORITY_LABELS:
+            state["output_source_priority"] = SolarParser._PJ7858503_OUTPUT_PRIORITY_LABELS[regs[0x11B9]]
 
         if 0x11BD in regs and 0 < regs[0x11BD] <= 500:
             state["max_charge_current_a"] = int(regs[0x11BD])
