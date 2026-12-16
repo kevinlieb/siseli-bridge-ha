@@ -4,6 +4,24 @@ views:
     path: solar-inverter
     icon: mdi:solar-power-variant
     cards:
+      - type: markdown
+        visibility:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.siseli_inverter_1_siseli_mode
+                state: Fault Mode
+              - condition: numeric_state
+                entity: sensor.siseli_inverter_1_diagnostics_siseli_status_code
+                above: 0
+        content: |
+          <ha-alert alert-type="error" title="🚨 INVERTER FAULT — CHECK SYSTEM">
+          **Operating Mode:** `{{ states('sensor.siseli_inverter_1_siseli_mode') }}` &nbsp;|&nbsp; **Fault Code:** `{{ states('sensor.siseli_inverter_1_diagnostics_siseli_status_code') }}`
+          **Battery:** `{{ states('sensor.siseli_inverter_1_battery_siseli_battery_voltage') }} V` (`{{ states('sensor.siseli_inverter_1_battery_siseli_battery_capacity') }}%`) &nbsp;|&nbsp; **AC Out:** `{{ states('sensor.siseli_inverter_1_load_siseli_output_voltage') }} V`
+
+          Check BMS RS485 link (CanOpener -> Inverter), battery voltage, and front LCD fault display.
+          </ha-alert>
+
       - type: grid
         columns: 2
         square: false
@@ -41,26 +59,45 @@ views:
               yellow: 70
               red: 90
 
-      - type: entities
-        title: Split-Phase AC Output (120V / 60Hz)
-        show_header_toggle: false
-        entities:
-          - entity: sensor.siseli_inverter_1_siseli_mode
-            name: Operating Mode
-          - entity: sensor.siseli_inverter_1_load_siseli_output_voltage
-            name: Output Voltage
-          - entity: sensor.siseli_inverter_1_load_siseli_output_voltage_l1
-            name: Leg 1 Voltage (L1)
-          - entity: sensor.siseli_inverter_1_load_siseli_output_voltage_l2
-            name: Leg 2 Voltage (L2)
-          - entity: sensor.siseli_inverter_1_load_siseli_output_frequency
-            name: Output Frequency
-          - entity: sensor.siseli_inverter_1_load_siseli_output_active_power
-            name: Active Load Power
-          - entity: sensor.siseli_inverter_1_load_siseli_output_apparent_power
-            name: Apparent Load Power
-          - entity: sensor.siseli_inverter_1_load_siseli_output_load_percent
-            name: Load Percentage
+      - type: vertical-stack
+        cards:
+          - type: markdown
+            content: |
+              {% set mode = states('sensor.siseli_inverter_1_siseli_mode') %}
+              {% set fault = states('sensor.siseli_inverter_1_diagnostics_siseli_status_code') | int(0) %}
+              {% if mode == 'Fault Mode' or fault > 0 %}
+              <ha-alert alert-type="error" title="⚠️ Operating Mode: {{ mode }}">
+              Active Fault Code: **{{ fault }}** — AC inverter output may be shut down.
+              </ha-alert>
+              {% elif mode in ['Standby', 'Power On'] %}
+              <ha-alert alert-type="warning" title="Operating Mode: {{ mode }}">
+              AC output stage is currently in standby.
+              </ha-alert>
+              {% else %}
+              <ha-alert alert-type="success" title="Operating Mode: {{ mode }}">
+              Fault Code: **0 (Normal)** — Split-phase 120V/240V output active.
+              </ha-alert>
+              {% endif %}
+          - type: entities
+            title: Split-Phase AC Output (120V / 60Hz)
+            show_header_toggle: false
+            entities:
+              - entity: sensor.siseli_inverter_1_siseli_mode
+                name: Operating Mode
+              - entity: sensor.siseli_inverter_1_load_siseli_output_voltage
+                name: Output Voltage
+              - entity: sensor.siseli_inverter_1_load_siseli_output_voltage_l1
+                name: Leg 1 Voltage (L1)
+              - entity: sensor.siseli_inverter_1_load_siseli_output_voltage_l2
+                name: Leg 2 Voltage (L2)
+              - entity: sensor.siseli_inverter_1_load_siseli_output_frequency
+                name: Output Frequency
+              - entity: sensor.siseli_inverter_1_load_siseli_output_active_power
+                name: Active Load Power
+              - entity: sensor.siseli_inverter_1_load_siseli_output_apparent_power
+                name: Apparent Load Power
+              - entity: sensor.siseli_inverter_1_load_siseli_output_load_percent
+                name: Load Percentage
 
       - type: entities
         title: Solar PV Array
