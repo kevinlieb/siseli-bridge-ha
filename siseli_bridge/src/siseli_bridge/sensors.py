@@ -67,6 +67,7 @@ SENSORS: Dict[str, Dict[str, object]] = {
     "bat_temp": sensor("Settings - Inverter Temperature (legacy)", unit="°C", device_class="temperature", state_class="measurement", icon="mdi:thermometer", entity_category="diagnostic", enabled_by_default=False),
 
     # PJ7858503 (PowMr split-phase / RWB1 Modbus Slave 5) configuration & battery setpoints
+    "power_saving_mode": sensor("Load Status - Power Saving Mode", icon="mdi:leaf", entity_category="diagnostic"),
     "charger_source_priority": sensor("Grid Status - Charger Source Priority", icon="mdi:battery-charging-wireless", entity_category="diagnostic"),
     "output_source_priority": sensor("Load Status - Output Source Priority", icon="mdi:swap-horizontal-bold", entity_category="diagnostic"),
     "bulk_charge_voltage_v": sensor("Battery Status - Bulk Charging Voltage", unit="V", device_class="voltage", state_class="measurement", icon="mdi:battery-arrow-up", entity_category="diagnostic"),

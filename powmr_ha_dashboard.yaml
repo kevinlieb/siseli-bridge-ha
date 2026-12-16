@@ -81,6 +81,8 @@ views:
         title: Inverter Configuration (Writable)
         show_header_toggle: false
         entities:
+          - entity: switch.siseli_inverter_1_siseli_power_saving_mode
+            name: Power Saving Mode (<25W Idle Shutdown)
           - entity: select.siseli_inverter_1_siseli_charger_source_priority
             name: Charger Source Priority (Program 16)
           - entity: select.siseli_inverter_1_siseli_output_source_priority

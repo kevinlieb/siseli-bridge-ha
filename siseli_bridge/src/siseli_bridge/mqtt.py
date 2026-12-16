@@ -239,6 +239,16 @@ PJ7858503_SELECT_CONTROLS = {
     },
 }
 
+PJ7858503_SWITCH_CONTROLS = {
+    "power_saving_mode": {
+        "name": "Power Saving Mode",
+        "reg": 0x138B,  # 5003 (0 = Disable, 1 = Enable), mirrored at 4535 (0x11B7) bit 1 (0x0002)
+        "group": "load",
+        "state_key": "power_saving_mode",
+        "icon": "mdi:leaf",
+    },
+}
+
 
 def param_command_topic(key: str) -> str:
     return f"{PARAM_COMMAND_PREFIX}{key}"
@@ -473,6 +483,28 @@ def publish_pj7858503_controls_discovery() -> None:
         }
         client.publish(topic, json.dumps(payload), retain=True)
 
+    for key, meta in PJ7858503_SWITCH_CONTROLS.items():
+        grp = str(meta["group"])
+        topic = f"{MQTT_DISCOVERY_PREFIX}/switch/{main_dev}/pj_{key}/config"
+        payload = {
+            "name": display_sensor_name(str(meta["name"])),
+            "unique_id": f"{main_dev}_pj_{key}",
+            "state_topic": state_topic_for_group(grp),
+            "value_template": f"{{{{ value_json.{meta['state_key']} }}}}",
+            "command_topic": f"{MODBUS_COMMAND_PREFIX}{key}",
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "state_on": "ON",
+            "state_off": "OFF",
+            "availability_topic": availability_topic_for_group(grp),
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "icon": meta["icon"],
+            "entity_category": "config",
+            "device": device_info("main"),
+        }
+        client.publish(topic, json.dumps(payload), retain=True)
+
 
 def publish_discovery() -> None:
     unpublish_legacy_entities()
@@ -593,7 +625,8 @@ def on_message(_client, _userdata, msg):
         key = msg.topic[len(MODBUS_COMMAND_PREFIX):]
         num_meta = PJ7858503_NUMBER_CONTROLS.get(key)
         sel_meta = PJ7858503_SELECT_CONTROLS.get(key)
-        if not num_meta and not sel_meta:
+        sw_meta = PJ7858503_SWITCH_CONTROLS.get(key)
+        if not num_meta and not sel_meta and not sw_meta:
             log(f"[MODBUS WRITE] Unknown control topic: {msg.topic}", level="warning")
             return
         now = time.monotonic()
@@ -601,6 +634,16 @@ def on_message(_client, _userdata, msg):
             log(f"[MODBUS WRITE] Throttled repeated command for {key}", level="warning")
             return
         raw_val = msg.payload.decode("utf-8", errors="ignore").strip()
+        if sw_meta is not None:
+            upper_val = raw_val.upper()
+            if upper_val not in ("ON", "OFF"):
+                log(f"[MODBUS WRITE] Invalid switch payload {raw_val!r} for {key}", level="warning")
+                return
+            reg_val = 1 if upper_val == "ON" else 0
+            _last_param_write_ts = now
+            proxy_server.send_modbus_write_register(int(sw_meta["reg"]), reg_val)  # type: ignore[arg-type]
+            return
+
         if sel_meta is not None:
             options_map = sel_meta["options"]  # type: ignore[assignment]
             if raw_val not in options_map:  # type: ignore[operator]

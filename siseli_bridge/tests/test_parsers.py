@@ -286,6 +286,8 @@ class TestParsers(unittest.TestCase):
         regs[12] = 610    # load_w = 610 W
         regs[13] = 10     # load_pct = 10 %
         regs[21] = 6000   # rated_power_w = 6000 W (0x11AA)
+        # regs[34] = 0x11B7 (4535 settings flags): bit 1 (0x0002) = Power Saving Mode ON
+        regs[34] = 0x00FB
         regs[52] = 5478   # fw = 54.78 (0x11C9)
         regs[63] = 365    # inverter_temperature_c = 36.5 C (0x11D4)
         regs[67] = 342    # controller_temp_c = 34.2 C (0x11D8)
@@ -318,6 +320,7 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(state["load_w"], 610)
         self.assertEqual(state["rated_power_w"], 6000)
         self.assertEqual(state["inverter_temperature_c"], 36.5)
+        self.assertEqual(state["power_saving_mode"], "ON")
 
         # Corrupting CRC must cause rejection
         corrupted = bytearray(body)
@@ -347,6 +350,7 @@ class TestParsers(unittest.TestCase):
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["battery_cutoff_voltage_v"]["scale"], 10)
             self.assertEqual(mqtt_mod.PJ7858503_SELECT_CONTROLS["charger_source_priority"]["reg"], 0x1399)
             self.assertEqual(mqtt_mod.PJ7858503_SELECT_CONTROLS["output_source_priority"]["reg"], 0x139A)
+            self.assertEqual(mqtt_mod.PJ7858503_SWITCH_CONTROLS["power_saving_mode"]["reg"], 0x138B)
 
         # Captured exception reply with big-endian CRC-16 (0xC083)
         exc_payload = b'\x00{"b":{"sa":"","co":"BYaCwIM=","no":0}}'

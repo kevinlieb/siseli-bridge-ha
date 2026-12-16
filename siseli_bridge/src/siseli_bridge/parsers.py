@@ -609,6 +609,9 @@ class SolarParser:
         if 0x11B1 in regs:
             state["status_code"] = int(regs[0x11B1])
 
+        if 0x11B7 in regs:
+            state["power_saving_mode"] = "ON" if (int(regs[0x11B7]) & 0x0002) else "OFF"
+
         if 0x11B8 in regs and regs[0x11B8] in SolarParser._PJ7858503_CHARGER_PRIORITY_LABELS:
             state["charger_source_priority"] = SolarParser._PJ7858503_CHARGER_PRIORITY_LABELS[regs[0x11B8]]
         if 0x11B9 in regs and regs[0x11B9] in SolarParser._PJ7858503_OUTPUT_PRIORITY_LABELS:
