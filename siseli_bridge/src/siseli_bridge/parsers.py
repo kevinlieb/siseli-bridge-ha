@@ -449,6 +449,50 @@ class SolarParser:
         2: "SBU priority",
     }
 
+    # Standard PowMr POW-LVM / Voltronic LCD fault & warning codes
+    _PJ7858503_CODE_LABELS: Dict[int, str] = {
+        1: "Fan Locked",
+        2: "Over Temperature",
+        3: "Battery Voltage Too High",
+        4: "Battery Voltage Too Low",
+        5: "Output Short Circuited",
+        6: "Output Voltage Too High",
+        7: "Overload Timeout",
+        8: "Bus Voltage Too High",
+        9: "Bus Soft Start Failed",
+        10: "PV Over Current",
+        11: "PV Over Voltage",
+        12: "DC-DC Over Current",
+        13: "Battery Discharge Over Current",
+        51: "Over Current",
+        52: "Bus Voltage Too Low",
+        53: "Inverter Soft Start Failed",
+        55: "Over DC Voltage in AC Output",
+        57: "Current Sensor Failed",
+        58: "Output Voltage Too Low",
+        60: "Power Feedback Protection",
+        61: "BMS Communication Lost",
+        62: "BMS Alarm",
+        63: "Battery Under Voltage (BMS)",
+        64: "Battery Over Voltage (BMS)",
+        65: "Battery Over Temperature (BMS)",
+        66: "Battery Over Current (BMS)",
+    }
+
+    @staticmethod
+    def format_pj7858503_active_warning(status_code: int, warning_code: int, event_code: int) -> str:
+        parts: List[str] = []
+        if status_code > 0:
+            lbl = SolarParser._PJ7858503_CODE_LABELS.get(status_code)
+            parts.append(f"Fault {status_code:02d}: {lbl}" if lbl else f"Fault {status_code} (0x{status_code:04X})")
+        if warning_code > 0:
+            lbl = SolarParser._PJ7858503_CODE_LABELS.get(warning_code)
+            parts.append(f"Code {warning_code:02d}: {lbl}" if lbl else f"Warning {warning_code} (0x{warning_code:04X})")
+        if event_code > 0:
+            lbl = SolarParser._PJ7858503_CODE_LABELS.get(event_code)
+            parts.append(f"Event {event_code:02d}: {lbl}" if lbl else f"Event {event_code} (0x{event_code:04X})")
+        return "; ".join(parts) if parts else "None"
+
     @staticmethod
     def _verify_modbus_crc16(frame: bytes) -> bool:
         if len(frame) < 5:
@@ -612,6 +656,19 @@ class SolarParser:
             state["status_code"] = status_code
             if status_code > 0:
                 state["mode"] = "Fault Mode"
+
+        if 0x11B2 in regs:
+            state["warning_code"] = int(regs[0x11B2])
+
+        if 0x11EA in regs:
+            state["event_code"] = int(regs[0x11EA])
+
+        if 0x11B1 in regs or 0x11B2 in regs or 0x11EA in regs:
+            state["active_warning"] = SolarParser.format_pj7858503_active_warning(
+                int(state.get("status_code", 0) or 0),  # type: ignore[arg-type]
+                int(state.get("warning_code", 0) or 0),  # type: ignore[arg-type]
+                int(state.get("event_code", 0) or 0),  # type: ignore[arg-type]
+            )
 
         if 0x11B7 in regs:
             state["power_saving_mode"] = "ON" if (int(regs[0x11B7]) & 0x0002) else "OFF"
@@ -1828,6 +1885,16 @@ class SolarParser:
                 publish_sensor_discovery, publish_grouped_state = _get_mqtt_publish()
 
                 previous_state = dict(_shared_state.LAST_STATE)
+                if clean_state.get("model_code") == "PJ7858503" and any(
+                    k in clean_state for k in ("status_code", "warning_code", "event_code")
+                ):
+                    merged_status = int(clean_state.get("status_code", previous_state.get("status_code", 0)) or 0)
+                    merged_warning = int(clean_state.get("warning_code", previous_state.get("warning_code", 0)) or 0)
+                    merged_event = int(clean_state.get("event_code", previous_state.get("event_code", 0)) or 0)
+                    clean_state["active_warning"] = SolarParser.format_pj7858503_active_warning(
+                        merged_status, merged_warning, merged_event
+                    )
+
                 changed_keys = []
                 changed_data = []
                 for key in sorted(clean_state.keys()):

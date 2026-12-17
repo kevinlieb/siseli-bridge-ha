@@ -6,21 +6,39 @@ views:
     cards:
       - type: markdown
         visibility:
-          - condition: numeric_state
-            entity: sensor.siseli_inverter_1_diagnostics_siseli_status_code
-            above: 0
+          - condition: or
+            conditions:
+              - condition: numeric_state
+                entity: sensor.siseli_inverter_1_diagnostics_siseli_status_code
+                above: 0
+              - condition: numeric_state
+                entity: sensor.siseli_inverter_1_diagnostics_siseli_warning_code
+                above: 0
+              - condition: numeric_state
+                entity: sensor.siseli_inverter_1_diagnostics_siseli_event_code
+                above: 0
         content: |
           {% set mode = states('sensor.siseli_inverter_1_siseli_mode') %}
           {% set fault = states('sensor.siseli_inverter_1_diagnostics_siseli_status_code') | int(0) %}
+          {% set warn = states('sensor.siseli_inverter_1_diagnostics_siseli_warning_code') | int(0) %}
+          {% set evt = states('sensor.siseli_inverter_1_diagnostics_siseli_event_code') | int(0) %}
+          {% set active_warn = states('sensor.siseli_inverter_1_diagnostics_siseli_active_warning') %}
           {% set l1 = states('sensor.siseli_inverter_1_load_siseli_output_voltage_l1') | float(0) %}
           {% set l2 = states('sensor.siseli_inverter_1_load_siseli_output_voltage_l2') | float(0) %}
           {% set out_v = states('sensor.siseli_inverter_1_load_siseli_output_voltage') | float(0) %}
-          <ha-alert alert-type="error" title="🚨 INVERTER FAULT — CHECK SYSTEM">
+          {% if fault > 0 %}
+          <ha-alert alert-type="error" title="🚨 INVERTER FAULT — {{ active_warn }}">
           **Operating Mode:** `{{ mode }}` &nbsp;|&nbsp; **Fault Code:** `{{ fault }}`
           **Battery:** `{{ states('sensor.siseli_inverter_1_battery_siseli_battery_voltage') }} V` (`{{ states('sensor.siseli_inverter_1_battery_siseli_battery_capacity') }}%`) &nbsp;|&nbsp; **AC Out:** `{{ 'L1 %.0fV / L2 %.0fV' | format(l1, l2) if out_v >= 10 else '%.1f V' | format(out_v) }}`
 
-          Check BMS RS485 link (CanOpener -> Inverter), battery voltage, and front LCD fault display.
+          Check BMS communication link, battery voltage, and inverter LCD fault display.
           </ha-alert>
+          {% else %}
+          <ha-alert alert-type="warning" title="⚠️ INVERTER WARNING — {{ active_warn }}">
+          **Operating Mode:** `{{ mode }}` &nbsp;|&nbsp; **Warning Code:** `{{ warn }}`{% if evt > 0 %} &nbsp;|&nbsp; **Event Code:** `{{ evt }}`{% endif %}
+          **Battery:** `{{ states('sensor.siseli_inverter_1_battery_siseli_battery_voltage') }} V` (`{{ states('sensor.siseli_inverter_1_battery_siseli_battery_capacity') }}%`) &nbsp;|&nbsp; **AC Out:** `{{ 'L1 %.0fV / L2 %.0fV' | format(l1, l2) if out_v >= 10 else '%.1f V' | format(out_v) }}`
+          </ha-alert>
+          {% endif %}
 
       - type: grid
         columns: 2
@@ -183,6 +201,12 @@ views:
             name: Cumulative Runtime
           - entity: sensor.siseli_inverter_1_diagnostics_siseli_status_code
             name: Fault Code (0 = Normal)
+          - entity: sensor.siseli_inverter_1_diagnostics_siseli_warning_code
+            name: Warning Code (0 = Normal)
+          - entity: sensor.siseli_inverter_1_diagnostics_siseli_event_code
+            name: Event Code (0 = Normal)
+          - entity: sensor.siseli_inverter_1_diagnostics_siseli_active_warning
+            name: Active Warning
 
       - type: history-graph
         title: Power History (24h)

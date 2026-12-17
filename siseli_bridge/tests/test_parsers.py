@@ -356,6 +356,37 @@ class TestParsers(unittest.TestCase):
         flt_state = SolarParser._try_pj7858503_modbus({"r8BV": bytes(body_flt)})
         self.assertEqual(flt_state["mode"], "Fault Mode")
         self.assertEqual(flt_state["status_code"], 4)
+        self.assertEqual(flt_state["active_warning"], "Fault 04: Battery Voltage Too Low")
+
+        # Warning register 0x11B2 (YVs1, e.g. Code 61 BMS Communication Lost) with status_code=0
+        regs[28] = 0      # 0x11B1 status_code = 0
+        regs[29] = 61     # 0x11B2 warning_code = 61 (BMS Communication Lost)
+        body_warn = bytearray([0x05, 0x03, 0x92])
+        for w in regs:
+            body_warn.extend(int(w).to_bytes(2, "little"))
+        crc = 0xFFFF
+        for byte in body_warn:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        body_warn.extend(crc.to_bytes(2, "little"))
+        warn_state = SolarParser._try_pj7858503_modbus({"r8BV": bytes(body_warn)})
+        self.assertEqual(warn_state["status_code"], 0)
+        self.assertEqual(warn_state["warning_code"], 61)
+        self.assertEqual(warn_state["active_warning"], "Code 61: BMS Communication Lost")
+        self.assertNotEqual(warn_state["mode"], "Fault Mode")
+
+        # Standalone Oqjx (0x11EA) event frame
+        oqjx_body = bytearray([0x05, 0x03, 0x02, 0x3D, 0x00])
+        crc = 0xFFFF
+        for byte in oqjx_body:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        oqjx_body.extend(crc.to_bytes(2, "little"))
+        evt_state = SolarParser._try_pj7858503_modbus({"Oqjx": bytes(oqjx_body)})
+        self.assertEqual(evt_state["event_code"], 61)
+        self.assertEqual(evt_state["active_warning"], "Event 61: BMS Communication Lost")
 
         # Corrupting CRC must cause rejection
         corrupted = bytearray(body)
