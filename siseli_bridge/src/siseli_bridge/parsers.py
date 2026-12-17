@@ -449,49 +449,67 @@ class SolarParser:
         2: "SBU priority",
     }
 
-    # Standard PowMr POW-LVM / Voltronic LCD fault & warning codes
-    _PJ7858503_CODE_LABELS: Dict[int, str] = {
-        1: "Fan Locked",
-        2: "Over Temperature",
-        3: "Battery Voltage Too High",
-        4: "Battery Voltage Too Low",
-        5: "Output Short Circuited",
-        6: "Output Voltage Too High",
-        7: "Overload Timeout",
-        8: "Bus Voltage Too High",
-        9: "Bus Soft Start Failed",
-        10: "PV Over Current",
-        11: "PV Over Voltage",
-        12: "DC-DC Over Current",
-        13: "Battery Discharge Over Current",
-        51: "Over Current",
-        52: "Bus Voltage Too Low",
-        53: "Inverter Soft Start Failed",
-        55: "Over DC Voltage in AC Output",
-        57: "Current Sensor Failed",
-        58: "Output Voltage Too Low",
-        60: "Power Feedback Protection",
-        61: "BMS Communication Lost",
-        62: "BMS Alarm",
-        63: "Battery Under Voltage (BMS)",
-        64: "Battery Over Voltage (BMS)",
-        65: "Battery Over Temperature (BMS)",
-        66: "Battery Over Current (BMS)",
-    }
+    # Verified 16-bit fault bitmask for register 4529 (0x11B1 / lu9y)
+    _PJ7858503_FAULT_BITS: Tuple[Tuple[int, str], ...] = (
+        (0x0001, "Fan Locked"),
+        (0x0002, "Over Temperature"),
+        (0x0004, "Battery Voltage High"),
+        (0x0008, "Battery Voltage Low"),
+        (0x0010, "Output Short Circuited"),
+        (0x0020, "Inverter Voltage High"),
+        (0x0040, "Overload"),
+        (0x0080, "Bus Voltage High"),
+        (0x0100, "Bus Soft Start Failed"),
+        (0x0200, "PV Voltage High"),
+        (0x0400, "Over Current"),
+        (0x0800, "Bus Voltage Low"),
+        (0x1000, "Inverter Soft Start Failed"),
+        (0x2000, "DC Voltage Over"),
+        (0x4000, "Current Sensor Fault"),
+        (0x8000, "Inverter Voltage Low"),
+    )
+
+    # Verified 16-bit warning bitmask for register 4530 (0x11B2 / YVs1);
+    # 0x2000 (8192, bit 13) verified live on POW-LVM6K-SP during BMS RS485 disconnect.
+    _PJ7858503_WARNING_BITS: Tuple[Tuple[int, str], ...] = (
+        (0x0001, "Fan Locked"),
+        (0x0002, "Over Temperature"),
+        (0x0004, "Battery Over-Charged"),
+        (0x0008, "Low Battery"),
+        (0x0010, "Overload"),
+        (0x0020, "Output Power Derating"),
+        (0x0040, "PV Energy Weak"),
+        (0x0080, "AC Grid Voltage High"),
+        (0x2000, "BMS Communication Lost (Code 61)"),
+    )
+
+    @staticmethod
+    def _decode_bitmask_labels(value: int, bit_table: Tuple[Tuple[int, str], ...], prefix: str) -> List[str]:
+        out: List[str] = []
+        remaining = value & 0xFFFF
+        for mask, label in bit_table:
+            if remaining & mask:
+                out.append(f"{prefix}: {label}" if prefix else label)
+                remaining &= ~mask
+        if remaining:
+            tag = prefix if prefix else "Flag"
+            out.append(f"{tag} 0x{remaining:04X} ({remaining})")
+        return out
 
     @staticmethod
     def format_pj7858503_active_warning(status_code: int, warning_code: int, event_code: int) -> str:
         parts: List[str] = []
         if status_code > 0:
-            lbl = SolarParser._PJ7858503_CODE_LABELS.get(status_code)
-            parts.append(f"Fault {status_code:02d}: {lbl}" if lbl else f"Fault {status_code} (0x{status_code:04X})")
+            parts.extend(
+                SolarParser._decode_bitmask_labels(status_code, SolarParser._PJ7858503_FAULT_BITS, "Fault")
+            )
         if warning_code > 0:
-            lbl = SolarParser._PJ7858503_CODE_LABELS.get(warning_code)
-            parts.append(f"Code {warning_code:02d}: {lbl}" if lbl else f"Warning {warning_code} (0x{warning_code:04X})")
+            parts.extend(
+                SolarParser._decode_bitmask_labels(warning_code, SolarParser._PJ7858503_WARNING_BITS, "")
+            )
         if event_code > 0:
-            lbl = SolarParser._PJ7858503_CODE_LABELS.get(event_code)
-            parts.append(f"Event {event_code:02d}: {lbl}" if lbl else f"Event {event_code} (0x{event_code:04X})")
-        return "; ".join(parts) if parts else "None"
+            parts.append(f"Event 0x{event_code:04X} ({event_code})")
+        return "; ".join(parts) if parts else "Normal"
 
     @staticmethod
     def _verify_modbus_crc16(frame: bytes) -> bool:
