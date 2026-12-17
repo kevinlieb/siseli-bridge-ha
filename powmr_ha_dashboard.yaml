@@ -6,18 +6,18 @@ views:
     cards:
       - type: markdown
         visibility:
-          - condition: or
-            conditions:
-              - condition: state
-                entity: sensor.siseli_inverter_1_siseli_mode
-                state: Fault Mode
-              - condition: numeric_state
-                entity: sensor.siseli_inverter_1_diagnostics_siseli_status_code
-                above: 0
+          - condition: numeric_state
+            entity: sensor.siseli_inverter_1_diagnostics_siseli_status_code
+            above: 0
         content: |
+          {% set mode = states('sensor.siseli_inverter_1_siseli_mode') %}
+          {% set fault = states('sensor.siseli_inverter_1_diagnostics_siseli_status_code') | int(0) %}
+          {% set l1 = states('sensor.siseli_inverter_1_load_siseli_output_voltage_l1') | float(0) %}
+          {% set l2 = states('sensor.siseli_inverter_1_load_siseli_output_voltage_l2') | float(0) %}
+          {% set out_v = states('sensor.siseli_inverter_1_load_siseli_output_voltage') | float(0) %}
           <ha-alert alert-type="error" title="🚨 INVERTER FAULT — CHECK SYSTEM">
-          **Operating Mode:** `{{ states('sensor.siseli_inverter_1_siseli_mode') }}` &nbsp;|&nbsp; **Fault Code:** `{{ states('sensor.siseli_inverter_1_diagnostics_siseli_status_code') }}`
-          **Battery:** `{{ states('sensor.siseli_inverter_1_battery_siseli_battery_voltage') }} V` (`{{ states('sensor.siseli_inverter_1_battery_siseli_battery_capacity') }}%`) &nbsp;|&nbsp; **AC Out:** `{{ states('sensor.siseli_inverter_1_load_siseli_output_voltage') }} V`
+          **Operating Mode:** `{{ mode }}` &nbsp;|&nbsp; **Fault Code:** `{{ fault }}`
+          **Battery:** `{{ states('sensor.siseli_inverter_1_battery_siseli_battery_voltage') }} V` (`{{ states('sensor.siseli_inverter_1_battery_siseli_battery_capacity') }}%`) &nbsp;|&nbsp; **AC Out:** `{{ 'L1 %.0fV / L2 %.0fV' | format(l1, l2) if out_v >= 10 else '%.1f V' | format(out_v) }}`
 
           Check BMS RS485 link (CanOpener -> Inverter), battery voltage, and front LCD fault display.
           </ha-alert>
@@ -65,16 +65,23 @@ views:
             content: |
               {% set mode = states('sensor.siseli_inverter_1_siseli_mode') %}
               {% set fault = states('sensor.siseli_inverter_1_diagnostics_siseli_status_code') | int(0) %}
-              {% if mode == 'Fault Mode' or fault > 0 %}
-              <ha-alert alert-type="error" title="⚠️ Operating Mode: {{ mode }}">
+              {% set pv_w = states('sensor.siseli_inverter_1_pv_siseli_pv_power') | float(0) %}
+              {% set out_v = states('sensor.siseli_inverter_1_load_siseli_output_voltage') | float(0) %}
+              {% set display_mode = 'Charging Mode' if (mode == 'Fault Mode' and fault == 0) else mode %}
+              {% if fault > 0 %}
+              <ha-alert alert-type="error" title="⚠️ Inverter Fault (Code {{ fault }}) — {{ display_mode }}">
               Active Fault Code: **{{ fault }}** — AC inverter output may be shut down.
               </ha-alert>
-              {% elif mode in ['Standby', 'Power On'] %}
-              <ha-alert alert-type="warning" title="Operating Mode: {{ mode }}">
-              AC output stage is currently in standby.
+              {% elif display_mode == 'Charging Mode' or (out_v < 10 and pv_w > 0) %}
+              <ha-alert alert-type="info" title="Operating Mode: {{ display_mode }} (Solar Charging)">
+              Fault Code: **0 (Normal)** — MPPT solar charging active (**{{ pv_w | int }} W**); AC inverter output stage is off/standby.
+              </ha-alert>
+              {% elif display_mode in ['Standby', 'Power On'] or out_v < 10 %}
+              <ha-alert alert-type="warning" title="Operating Mode: {{ display_mode }}">
+              Fault Code: **0 (Normal)** — AC output stage is currently in standby.
               </ha-alert>
               {% else %}
-              <ha-alert alert-type="success" title="Operating Mode: {{ mode }}">
+              <ha-alert alert-type="success" title="Operating Mode: {{ display_mode }}">
               Fault Code: **0 (Normal)** — Split-phase 120V/240V output active.
               </ha-alert>
               {% endif %}
@@ -128,6 +135,10 @@ views:
             name: Max Utility (AC Grid) Charge Current (48V DC A)
           - entity: number.siseli_inverter_1_siseli_max_total_charge_current
             name: Max Combined (Solar + Grid) Charge Current (48V DC A)
+          - entity: number.siseli_inverter_1_siseli_bulk_charging_voltage
+            name: Bulk Charge Target Voltage (Program 26)
+          - entity: number.siseli_inverter_1_siseli_float_charging_voltage
+            name: Float Charge Target Voltage (Program 27)
           - entity: number.siseli_inverter_1_siseli_battery_cut_off_voltage
             name: Low DC Battery Cut-off Voltage (Program 29)
 

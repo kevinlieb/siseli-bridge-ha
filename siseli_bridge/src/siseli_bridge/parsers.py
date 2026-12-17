@@ -431,8 +431,9 @@ class SolarParser:
         2: "Bypass / Line Mode",
         3: "Battery Mode",
         4: "Line / Grid Mode",
-        5: "Fault Mode",
+        5: "Charging Mode",
         6: "Hybrid / Power Saving Mode",
+        7: "Fault Mode",
     }
 
     _PJ7858503_CHARGER_PRIORITY_LABELS: Dict[int, str] = {
@@ -607,7 +608,10 @@ class SolarParser:
             state["bat_series_count"] = round((regs[0x11AD] * 0.1) / 12.0, 1)
 
         if 0x11B1 in regs:
-            state["status_code"] = int(regs[0x11B1])
+            status_code = int(regs[0x11B1])
+            state["status_code"] = status_code
+            if status_code > 0:
+                state["mode"] = "Fault Mode"
 
         if 0x11B7 in regs:
             state["power_saving_mode"] = "ON" if (int(regs[0x11B7]) & 0x0002) else "OFF"
@@ -651,10 +655,16 @@ class SolarParser:
             state["controller_temp_c"] = ctrl_temp
             state["pv_temp"] = ctrl_temp
 
-        if 0x11E5 in regs and 500 <= regs[0x11E5] <= 3000:
-            state["out_v_l1"] = round(regs[0x11E5] * 0.1, 1)
-        if 0x11E7 in regs and 500 <= regs[0x11E7] <= 3000:
-            state["out_v_l2"] = round(regs[0x11E7] * 0.1, 1)
+        if 0x11E5 in regs:
+            if regs[0x11E5] == 0 or 500 <= regs[0x11E5] <= 3000:
+                state["out_v_l1"] = round(regs[0x11E5] * 0.1, 1)
+        elif state.get("out_v") == 0.0:
+            state["out_v_l1"] = 0.0
+        if 0x11E7 in regs:
+            if regs[0x11E7] == 0 or 500 <= regs[0x11E7] <= 3000:
+                state["out_v_l2"] = round(regs[0x11E7] * 0.1, 1)
+        elif state.get("out_v") == 0.0:
+            state["out_v_l2"] = 0.0
 
         return state
 

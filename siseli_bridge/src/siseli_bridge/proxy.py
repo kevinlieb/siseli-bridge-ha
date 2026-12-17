@@ -503,10 +503,11 @@ class DummySiseliCloud:
             else:
                 failed_reg = pending["reg"] if pending else 0
                 self._pending_modbus_write = None
-                if failed_reg == 0x13A5:
+                if failed_reg in (0x13A3, 0x13A4, 0x13A5):
                     hint = (
-                        "PowMr Program 29 (5029 / 0x13A5 Battery Cut-off Voltage) can only be "
-                        "modified when Program 05 (Battery Type) is set to USE (User-Defined)."
+                        "PowMr Programs 26/27/29 (5027..5029 / 0x13A3..0x13A5 Bulk, Float & Cut-off "
+                        "Voltages) can only be modified when Program 05 (Battery Type) is set to USE "
+                        "(User-Defined); in PYL/BMS mode the inverter follows CanOpener's RS485 CVL/DVL."
                     )
                 else:
                     hint = (

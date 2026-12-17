@@ -171,6 +171,8 @@ PARAM_COMMAND_PREFIX = f"{DEVICE_ID}/cmd/param/"
 #   - Program 01 Output Source Priority:     write 5018 (0x139A), read 4537 (0x11B9)
 #   - Program 02 Max Total Charge Current:   write 5022 (0x139E), read 4541 (0x11BD)
 #   - Program 11 Max Utility Charge Current: write 5024 (0x13A0), read 4543 (0x11BF)
+#   - Program 26 Bulk Charging Voltage:      write 5027 (0x13A3), read 4546 (0x11C2) [x10]
+#   - Program 27 Float Charging Voltage:     write 5028 (0x13A4), read 4547 (0x11C3) [x10]
 #   - Program 29 Battery Cut-off Voltage:    write 5029 (0x13A5), read 4548 (0x11C4) [x10]
 PJ7858503_NUMBER_CONTROLS = {
     "max_grid_charge_current_a": {
@@ -196,6 +198,30 @@ PJ7858503_NUMBER_CONTROLS = {
         "scale": 1,
         "unit": "A",
         "icon": "mdi:current-dc",
+    },
+    "bulk_charge_voltage_v": {
+        "name": "Bulk Charging Voltage",
+        "reg": 0x13A3,
+        "group": "battery",
+        "state_key": "bulk_charge_voltage_v",
+        "min": 46.0,
+        "max": 60.0,
+        "step": 0.1,
+        "scale": 10,
+        "unit": "V",
+        "icon": "mdi:battery-arrow-up",
+    },
+    "float_charge_voltage_v": {
+        "name": "Float Charging Voltage",
+        "reg": 0x13A4,
+        "group": "battery",
+        "state_key": "float_charge_voltage_v",
+        "min": 46.0,
+        "max": 60.0,
+        "step": 0.1,
+        "scale": 10,
+        "unit": "V",
+        "icon": "mdi:battery-heart-variant",
     },
     "battery_cutoff_voltage_v": {
         "name": "Battery Cut-off Voltage",

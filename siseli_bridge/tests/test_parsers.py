@@ -322,6 +322,41 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(state["inverter_temperature_c"], 36.5)
         self.assertEqual(state["power_saving_mode"], "ON")
 
+        # Mode 5 (Charging Mode with AC output off, status_code=0) must NOT report Fault Mode
+        regs[0] = 5
+        regs[9] = 0       # out_v = 0.0 V (AC inverter stage off)
+        regs[10] = 0      # out_hz = 0.0 Hz
+        regs[28] = 0      # 0x11B1 status_code = 0 (no fault)
+        body_chg = bytearray([0x05, 0x03, 0x92])
+        for w in regs:
+            body_chg.extend(int(w).to_bytes(2, "little"))
+        crc = 0xFFFF
+        for byte in body_chg:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        body_chg.extend(crc.to_bytes(2, "little"))
+        chg_state = SolarParser._try_pj7858503_modbus({"r8BV": bytes(body_chg)})
+        self.assertEqual(chg_state["mode"], "Charging Mode")
+        self.assertEqual(chg_state["status_code"], 0)
+        self.assertEqual(chg_state["out_v_l1"], 0.0)
+        self.assertEqual(chg_state["out_v_l2"], 0.0)
+
+        # Non-zero status_code (0x11B1 > 0) must override mode to Fault Mode
+        regs[28] = 4
+        body_flt = bytearray([0x05, 0x03, 0x92])
+        for w in regs:
+            body_flt.extend(int(w).to_bytes(2, "little"))
+        crc = 0xFFFF
+        for byte in body_flt:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        body_flt.extend(crc.to_bytes(2, "little"))
+        flt_state = SolarParser._try_pj7858503_modbus({"r8BV": bytes(body_flt)})
+        self.assertEqual(flt_state["mode"], "Fault Mode")
+        self.assertEqual(flt_state["status_code"], 4)
+
         # Corrupting CRC must cause rejection
         corrupted = bytearray(body)
         corrupted[-1] ^= 0xFF
@@ -346,6 +381,10 @@ class TestParsers(unittest.TestCase):
             from src.siseli_bridge import mqtt as mqtt_mod
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["max_grid_charge_current_a"]["reg"], 0x13A0)
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["max_charge_current_a"]["reg"], 0x139E)
+            self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["bulk_charge_voltage_v"]["reg"], 0x13A3)
+            self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["bulk_charge_voltage_v"]["scale"], 10)
+            self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["float_charge_voltage_v"]["reg"], 0x13A4)
+            self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["float_charge_voltage_v"]["scale"], 10)
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["battery_cutoff_voltage_v"]["reg"], 0x13A5)
             self.assertEqual(mqtt_mod.PJ7858503_NUMBER_CONTROLS["battery_cutoff_voltage_v"]["scale"], 10)
             self.assertEqual(mqtt_mod.PJ7858503_SELECT_CONTROLS["charger_source_priority"]["reg"], 0x1399)
